@@ -173,11 +173,15 @@ test('manual compatibility checker limits requests, rejects foreign endpoints an
   assert.equal(count, 1);
   assert(limited.stopped);
   const unsupported = await checkCompatibility('test', async (u, opts) => {
-    if (u.includes('gql.twitch.tv')) return fetchImpl(u, opts);
-    assert(u.includes('usher.ttvnw.net'));
+    const url = new URL(u);
+    assert.equal(url.protocol, 'https:');
+    if (url.hostname === 'gql.twitch.tv') return fetchImpl(u, opts);
+    assert.equal(url.hostname, 'usher.ttvnw.net');
     return new Response('#EXTM3U\n#EXT-X-STREAM-INF:RESOLUTION=1280x720\nhttps://example.org/private\n');
   });
-  assert(unsupported.results.every(r => r.code === 'no-video-variants'));
+  assert.equal(unsupported.results.length, 7);
+  assert.equal(unsupported.stopped, false);
+  assert(unsupported.results.every(r => r.stage === 'master' && r.code === 'no-video-variants'));
   assert.equal(mediaShape('#EXTM3U\n#EXTINF:2,live\nsegment.ts').liveSequence, 'absent');
   await assert.rejects(checkCompatibility('../test', fetchImpl), /invalid-channel/);
 });
@@ -447,6 +451,35 @@ test('compatibility checker distinguishes malformed token, master and media resp
     assert(report.results.every(r => r.status === 'unavailable' && r.stage === stage && r.code === expected));
     assert.equal(calls, 7 * ({token: 1, master: 2, media: 3}[stage]));
     assert(!JSON.stringify(report).includes('PRIVATE_'));
+  }
+});
+
+test('compatibility checker rejects misleading URL components before a media request', async () => {
+  const invalid = [
+    'https://video.ttvnw.net.example.invalid/fixture.m3u8',
+    'https://notttvnw.net/fixture.m3u8',
+    'https://example.invalid/video.ttvnw.net/fixture.m3u8',
+    'https://example.invalid/fixture.m3u8?host=video.ttvnw.net',
+    'https://video.ttvnw.net@example.invalid/fixture.m3u8',
+    'https://example.invalid@video.ttvnw.net/fixture.m3u8',
+    'https://video.ttvnw.net:8443/fixture.m3u8',
+    'http://video.ttvnw.net/fixture.m3u8'
+  ];
+  for (const uri of invalid) {
+    const calls = [];
+    const report = await checkCompatibility('test', async value => {
+      const url = new URL(value);
+      calls.push(url.hostname);
+      assert.equal(url.protocol, 'https:');
+      if (url.hostname === 'gql.twitch.tv') return responseFor('token');
+      assert.equal(url.hostname, 'usher.ttvnw.net');
+      return new Response('#EXTM3U\n#EXT-X-STREAM-INF:RESOLUTION=1280x720\n' + uri + '\n');
+    });
+    assert.equal(report.stopped, false);
+    assert.equal(report.results.length, 7);
+    assert(report.results.every(r => r.status === 'unavailable' && r.stage === 'master' && r.code === 'no-video-variants'));
+    assert.deepEqual(calls, Array.from({length: 7}, () => ['gql.twitch.tv', 'usher.ttvnw.net']).flat(),
+      'Only the expected token and master endpoints may be contacted');
   }
 });
 

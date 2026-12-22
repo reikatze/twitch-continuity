@@ -1,0 +1,49 @@
+name: Continuity regressions
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: regression-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  regression:
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Run synthetic regression suites and performance budgets
+        run: node --test --test-concurrency=1 tests/ci/test-*.cjs
+
+  browser-smoke:
+    # Playwright needs OS packages and browsers that the slim container is not
+    # designed to install. Both browsers share one standard Linux job.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Install pinned test-only Playwright
+        run: npm install --prefix tests/ci/browser --no-save --package-lock=false --no-audit --no-fund playwright@1.62.1
+      - name: Install Chromium and Firefox
+        run: ./tests/ci/browser/node_modules/.bin/playwright install --with-deps chromium firefox
+      - name: Test the userscript on local fixture in both browsers
+        run: node tests/ci/browser/smoke.cjs

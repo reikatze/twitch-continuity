@@ -1,0 +1,10 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs');
+const {validate}=require('./checks.cjs');
+const source=fs.readFileSync('twitch-continuity.user.js','utf8');
+const version=validate(source);
+assert.throws(()=>validate(source.replace(/(\/\/ @version\s+)\d+\.\d+\.\d+/, (m,prefix)=>prefix+'999.999.999')), /version mismatch/); 
+assert.throws(()=>validate(source.replace(/(\/\/ @downloadURL\s+)https:\/\/[^\r\n]+/,'$1https://example.invalid/file.js')), /Incorrect @downloadURL/);
+assert.throws(()=>validate(source+'\nconst fixture = "Bearer SYNTHETIC_CREDENTIAL_123456789";'),/Possible embedded credential/);
+assert.throws(()=>validate(source+'\nfunction {'),SyntaxError);
+console.log('PASS: distribution validation rejects version mismatch, update URL changes, synthetic credential, and syntax errors; v'+version);

@@ -1,0 +1,28 @@
+name: Release validation
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  release-validation:
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Verify release version and distribution
+        run: node tests/ci/checks.cjs
+      - name: Re-run all synthetic tests on exact release commit
+        run: node --test --test-concurrency=1 tests/ci/test-*.cjs
+      - name: Validate archive contents and checksum (no publication)
+        run: node tests/ci/release-check.cjs

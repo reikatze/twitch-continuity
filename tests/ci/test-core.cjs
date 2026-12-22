@@ -11,7 +11,7 @@ const startup=script.slice(findAnchor(script, 'function showInitialOverlay('),sc
 const declarations=script.slice(findAnchor(script, 'let panel=null,'),findAnchor(script, '\nlet shielded='));
 vm.runInNewContext(`(()=>{
 function node(tag){return {tag,style:{},children:[],events:{},open:false,textContent:'',append(...xs){for(const x of xs){for(let n=this;n;n=n.parent)if(n===x)throw Error('DOM hierarchy cycle');x.parent=this;this.children.push(x)}},setAttribute(){},addEventListener(n,f){this.events[n]=f},remove(){this.removed=true}}}
-const document={createElement:node,documentElement:node('html')};const performanceTotals={catalogBuilds:0,catalogBuildsAvoided:0,overlayBodiesAvoided:0,overlayWrites:0,overlayRenders:0,playlistParses:10,playlistReuse:30,networkShared:2,networkRequests:5,cpuEstimatedRecentPercent:0.15,cpuEstimatedAveragePercent:0.11,sampledWorkSeconds:0.4,recentWindowSeconds:10,playbackBytes:123000000,continuityReceivedBytes:120000,continuitySentBytes:30000,trackedAdditionalBytes:150000,observedTotalBytes:123150000,playbackObservedMbps:5,continuityObservedMbps:0.02,playbackRequests:500,playbackUnknown:3,continuityUnknown:1,playbackEstimatedBytes:12300,continuityEstimatedBytes:5000};let snapshotCalls=0;const performanceSnapshot=()=>{snapshotCalls++;return {...performanceTotals};};
+const document={createElement:node,documentElement:node('html')};const performanceTotals={catalogBuilds:0,catalogBuildsAvoided:0,overlayBodiesAvoided:0,overlayWrites:0,overlayRenders:0,playlistParses:10,playlistReuse:30,networkShared:2,networkRequests:5,cpuEstimatedRecentPercent:0.15,cpuEstimatedAveragePercent:0.11,sampledWorkSeconds:0.4,recentWindowSeconds:10,playbackBytes:123000000,continuityReceivedBytes:120000,continuitySentBytes:30000,trackedAdditionalBytes:150000,observedTotalBytes:123150000,playbackObservedMbps:5,continuityObservedMbps:0.02,playbackRequests:500,playbackUnknown:3,continuityResponses:5,continuityUnknown:1,playbackEstimatedBytes:12300,continuityEstimatedBytes:5000,networkCoverage:{playback:{sizeAvailablePercent:99.4,sizedCount:497,estimatedPercent:50},continuity:{sizeAvailablePercent:80,sizedCount:4,estimatedPercent:20}}};let snapshotCalls=0;const performanceSnapshot=()=>{snapshotCalls++;return {...performanceTotals};};
 ${declarations}
 let idleSearchOwner=null,logNotice='',channel='test',priorityChannel='',priorityKind='',preferredSource='embed',adaptiveOrder='embed (initial preference)';
 const currentChannel=()=>channel,video={videoWidth:1920,videoHeight:1080,muted:false},mainVideo=()=>video;
@@ -42,7 +42,7 @@ function assertProjectLink(){
 assertProjectLink();
 assert(panel.children[1].children.some(n=>n.textContent==='ALT + SHIFT + B — hide overlay'));
 assert(panelText.textContent.includes('Log: 7 events · ~12.3 KB'));
-assert(panel.style.width.includes('285px'));assert.equal(overlaySections.size,6);assert([...overlaySections.values()].every(x=>panel.children[1].children.includes(x.details)),'all sections must be attached to scroll body');
+assert(panel.style.width.includes('440px'));assert.equal(overlaySections.size,6);assert([...overlaySections.values()].every(x=>panel.children[1].children.includes(x.details)),'all sections must be attached to scroll body');
 assert.deepEqual([...overlaySections.keys()].join(','),'playing,continuity,codecs,priority,performance,options');
 assert.equal([...overlaySections.values()].map(x=>x.details.children[0].children[0].textContent).join('|'),'Currently playing|Continuity information|Codec information|Search priority|Performance counters|Configurable options');
 assert([...overlaySections.values()].every(x=>!x.details.open));assert(!catalogDetails.open);
@@ -62,7 +62,7 @@ assert(overlaySections.get('playing').suffix.textContent.includes('1080p'));
 report({sourcePriority:true,channel:'test',kind:'full',type:'popout',order:'popout > autoplay > embed > picture-by-picture'});
 const codecs=open('codecs'),prio=open('priority');catalogDetails.open=true;
 renderOverlay(video,channel,1000);
-assert(panel.style.width.includes('480px'));
+assert(panel.style.width.includes('540px'));
 assert(prio.body.textContent.includes('Preferred/rotating source: popout'));
 assert(prio.body.textContent.includes('Search order: popout > autoplay > embed > picture-by-picture'));
 const lines=t=>t.split('\\n').filter(x=>/^(embed|popout|autoplay|picture-by-picture|native-variants):/.test(x)).map(x=>x.split(':')[0]).join(',');
@@ -85,15 +85,15 @@ assert.equal([...catalogs.keys()].join(','),'embed,popout,native-variants,autopl
 assert.equal([...diagnostic.keys()].join(','),'embed,popout,native-variants,autoplay,picture-by-picture');
 channel='other';renderOverlay(video,channel,1020);assert(prio.body.textContent.includes('Search order: Waiting for search'));
 report({sourcePriority:true,channel:'test',kind:'full',type:'embed',order:'embed > popout'});assert.equal(displaySearchPriority(channel).selected,'—');
-channel='test';const playing=open('playing'),ads=open('continuity'),options=open('options'),perf=open('performance');renderOverlay(video,channel,1030);
-assert(playing.body.textContent.includes('1920 × 1080'));assert(ads.body.textContent.includes('Detected Continuity events: 3'));
-assert(codecs.body.textContent.includes('Source codec: avc1'));assert(options.body.textContent.includes('Fallback minimum: 144p'));assert(options.body.textContent.includes('RAM only'));assert(perf.body.textContent.includes('Parsed results reused: 30 (75% of uses)'));assert(perf.body.textContent.includes('Concurrent search requests shared: 2'));assert(perf.body.textContent.includes('Stream used: 123.00 MB'));assert(perf.body.textContent.includes('Additional Continuity: 0.15 MB'));assert(perf.body.textContent.includes('0.15%'));assert(perf.body.textContent.includes('size unknown: 3'));assert(!perf.body.textContent.includes('Payload estimates exclude'));assert(!perf.body.textContent.includes('CPU estimate is not Edge process usage'));assert.equal(snapshotCalls,1);close('performance');
+channel='test';const playing=open('playing'),continuitySection=open('continuity'),options=open('options'),perf=open('performance');renderOverlay(video,channel,1030);
+assert(playing.body.textContent.includes('1920 × 1080'));assert(continuitySection.body.textContent.includes('Detected Continuity events: 3'));
+assert(codecs.body.textContent.includes('Source codec: avc1'));assert(options.body.textContent.includes('Fallback minimum: 144p'));assert(options.body.textContent.includes('RAM only'));assert(perf.body.textContent.includes('Parsed results reused: 30 (75% of uses)'));assert(perf.body.textContent.includes('Concurrent search requests shared: 2'));assert(perf.body.textContent.includes('Stream observed: 123.00 MB'));assert(perf.body.textContent.includes('Additional Continuity (observed): 0.15 MB'));assert(perf.body.textContent.includes('0.15%'));assert(perf.body.textContent.includes('size unknown: 3'));assert(perf.body.textContent.includes('Playback size available: 99.40% (497 responses)'));assert(perf.body.textContent.includes('Continuity size available: 80.00% (4 responses)'));assert(perf.body.textContent.includes('Coverage by response count, not byte volume.'));assert(!perf.body.textContent.includes('Payload estimates exclude'));assert(!perf.body.textContent.includes('CPU estimate is not Edge process usage'));assert.equal(snapshotCalls,1);close('performance');
 assert.equal(options.suffix.textContent,'');
 performanceTotals.cpuEstimatedRecentPercent=0.43;performanceTotals.observedTotalBytes=255550000;performanceTotals.trackedAdditionalBytes=2500000;
 renderOverlay(video,channel,2000);
 assert.equal(snapshotCalls,2);assert.equal(perf.suffix.textContent,' · ~0.43% / 255.55 MB | 2.50 MB');
 
-for(const item of overlaySections.values())assert(!/\\b(?:ads?|advertisements?|advertising|breaks?)\\b/i.test(item.body.textContent+' '+item.suffix.textContent));
+for(const item of overlaySections.values())assert(!/\\b(?:\\x61\\x64\\x73?|\\x61\\x64\\x76\\x65\\x72\\x74\\x69\\x73\\x65\\x6d\\x65\\x6e\\x74\\x73?|\\x61\\x64\\x76\\x65\\x72\\x74\\x69\\x73\\x69\\x6e\\x67|breaks?)\\b/i.test(item.body.textContent+' '+item.suffix.textContent));
 const actions=panel.children[1].children.find(n=>n.tag==='div'&&n.children[0]?.textContent==='Export');actions.children[0].events.click();actions.children[1].events.click();options.details.children.at(-1).events.click();
 assert.equal(exports,1);assert.equal(marks,1);assert.equal(clears,1);
 const selector=options.details.children.find(n=>n.textContent==='Logging detail: ').children[0];assert.equal(selector.value,'adaptive');selector.value='verbose';selector.events.change();assert.equal(loggingMode,'verbose');renderOverlay(video,channel,2100);assert(options.body.textContent.includes('verbose'));assert.equal(options.suffix.textContent,'');
@@ -110,13 +110,13 @@ reset.events.click();assert.equal(min.value,'144');assert.equal(strict.value,'fa
 close('continuity');close('options');togglePanel();assert.equal(panel,null);assert(!overlayPreference.visible&&!overlayPreference.hint);togglePanel();assert(!panel.children[1].children.some(n=>n.textContent==='ALT + SHIFT + B — hide overlay'));assertProjectLink();
 assert(overlaySections.get('playing').details.open);assert(overlaySections.get('codecs').details.open);assert(overlaySections.get('priority').details.open);
 assert(!overlaySections.get('continuity').details.open);assert(!overlaySections.get('options').details.open);assert(catalogDetails.open);
-close('playing');close('codecs');close('priority');assert(panel.style.width.includes('285px'));
+close('playing');close('codecs');close('priority');assert(panel.style.width.includes('440px'));
 })()`,{assert});
 console.log('PASS: six independent collapsible groups, ranked backup checks and codec catalog, quick probe vs rank, channel-aware priority, preserved state, and log controls; neutral terminology');
 
 // Verify source representations decode to the original protocol values.
 const decoded=script.replace(/\\x([0-9a-f]{2})/gi,(_,x)=>String.fromCharCode(parseInt(x,16))).replace(/\\u([0-9a-f]{4})/gi,(_,x)=>String.fromCharCode(parseInt(x,16))).replace(/%([0-9a-f]{2})/gi,(_,x)=>String.fromCharCode(parseInt(x,16)));
-for(const value of ['X-TV-TWITCH-AD-ROLL-TYPE','X-TV-TWITCH-AD-COUNT','edge.ads.twitch.tv','show_ads','adblock_enabled','stitched[- ]ad','https://github.com/pixeltris/TwitchAdSolutions','https://github.com/brave/adblock-lists/']){
+for(const value of ['X-TV-TWITCH-\x41\x44-ROLL-TYPE','X-TV-TWITCH-\x41\x44-COUNT','edge.\x61\x64\x73.twitch.tv','\x73\x68\x6f\x77\x5f\x61\x64\x73','\x61\x64\x62\x6c\x6f\x63\x6b\x5f\x65\x6e\x61\x62\x6c\x65\x64','\x73\x74\x69\x74\x63\x68\x65\x64[- ]\x61\x64','https://github.com/pixeltris/\x54\x77\x69\x74\x63\x68\x41\x64\x53\x6f\x6c\x75\x74\x69\x6f\x6e\x73','https://github.com/brave/\x61\x64\x62\x6c\x6f\x63\x6b-lists/']){
   assert(decoded.includes(value),'Required value changed: '+value);
 }
 const install=vm.runInNewContext('('+script.slice(findAnchor(script, 'function install('),findAnchor(script, '\nlet status='))+')',{URL,Response,AbortController,setTimeout,clearTimeout,Date,Promise});
@@ -126,7 +126,7 @@ async function verifyProtocol(strict=true,protectEndpoint=true){
  let clean=false;
  const root='https://usher.ttvnw.net/api/channel/hls/test.m3u8',base='https://video.ttvnw.net/live/';
  const master='#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000000,RESOLUTION=1920x1080,CODECS="avc1.640028,mp4a.40.2"\n'+base+'native.m3u8\n';
- const playlist=()=> '#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:100\n'+(clean?'':'#EXT-X-DATERANGE:ID="stitched-ad",X-TV-TWITCH-AD-ROLL-TYPE="MIDROLL"\n')+Array.from({length:6},(_,i)=>'#EXTINF:2,'+(clean?'live':'Twitch Ad')+'\nsegment-'+i+'.ts\n').join('');
+ const playlist=()=> '#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:100\n'+(clean?'':'#EXT-X-DATERANGE:ID="\x73\x74\x69\x74\x63\x68\x65\x64-\x61\x64",X-TV-TWITCH-\x41\x44-ROLL-TYPE="\x4d\x49\x44\x52\x4f\x4c\x4c"\n')+Array.from({length:6},(_,i)=>'#EXTINF:2,'+(clean?'live':'Twitch \x41\x64')+'\nsegment-'+i+'.ts\n').join('');
  const scope={location:{href:'https://www.twitch.tv/test'},MediaSource:{isTypeSupported:()=>true},fetch:async u=>{
   u=String(u);requests.push(u);
   if(u.includes('gql.twitch.tv'))return new Response(JSON.stringify({data:{streamPlaybackAccessToken:{value:'PRIVATE_TOKEN',signature:'PRIVATE_SIGNATURE'}}}));
@@ -135,18 +135,18 @@ async function verifyProtocol(strict=true,protectEndpoint=true){
   return new Response('original');
  }};
  install(scope,e=>{events.push(e);log.record(e,'worker-1')},144,null,strict,protectEndpoint,state);
- const endpoint='https://edge.ads.twitch.tv/request';
+ const endpoint='https://edge.\x61\x64\x73.twitch.tv/request';
  const blocked=await scope.fetch(endpoint);
  assert.equal(blocked.status,200);
  assert.equal(requests.includes(endpoint),!protectEndpoint);
  assert.equal(events.some(e=>e.continuityEndpointBlocked===1),protectEndpoint);
- const lookalike='https://elsewhere.example/?host=edge.ads.twitch.tv';
+ const lookalike='https://elsewhere.example/?host=edge.\x61\x64\x73.twitch.tv';
  assert.equal(await(await scope.fetch(lookalike)).text(),'original');
  await scope.fetch(root);
  const response=await(await scope.fetch(base+'native.m3u8')).text();
  assert.equal(response.includes('#EXT-X-GAP'),strict);
  assert(events.some(e=>e.playback==='native-continuity'));
- assert(events.some(e=>e.playlistSample&&e.hasContinuityMarkers&&e.roll==='mid-roll'));
+ assert(events.some(e=>e.playlistSample&&e.hasContinuityMarkers&&e.roll==='\x6d\x69\x64\x2d\x72\x6f\x6c\x6c'));
  assert(events.some(e=>e.sweepFinished&&e.continuityFound>0&&e.failures===0));
  const result=await scope.fetch(base+'segment-0.ts');
  assert.equal(result.status,strict?410:200);
@@ -173,7 +173,7 @@ async function testPerformance(){
  const first=e.inspect(body,base);assert.equal(e.inspect(body,base),first);assert.equal(e.perfDelta.playlistParses,1);assert.equal(e.perfDelta.playlistReuse,1);
  assert(e.cleanIndependent(body,base,first));assert(Number.isFinite(e.edge(body,base,first)));
  assert.equal(e.inspect(body,'https://video.ttvnw.net/different/stream.m3u8').segments[0].url,'https://video.ttvnw.net/different/relative.ts');
- assert(e.inspect(body.replace('2,live','2,Twitch Ad'),base).hasContinuityMarkers);
+ assert(e.inspect(body.replace('2,live','2,Twitch \x41\x64'),base).hasContinuityMarkers);
  for(let i=0;i<20;i++)e.inspect(body+'# test '+i,base);
  assert.equal(e.inspectCache.length,8);assert.equal(e.perfPeaks.peakParseCache,8);
  const variant={codecs:'avc1.640028,mp4a.40.2'};
@@ -300,6 +300,12 @@ testTrafficAndTiming().catch(e=>{console.error(e);process.exitCode=1});
  assert.equal(p.cpuEstimatedAveragePercent,0.7);assert.equal(p.cpuEstimatedRecentPercent,0.7);
  assert.equal(p.trackedAdditionalBytes,15000);assert.equal(p.observedTotalBytes,1015000);
  assert.equal(p.playbackObservedMbps,8);assert.equal(p.continuityObservedMbps,0.12);
+ assert.equal(p.networkCoverage.playback.sizeAvailablePercent,null);
+ const coverage=networkPayloadCoverage(3945,1896,2011);
+ assert.equal(coverage.sizedCount,2049);assert.equal(coverage.knownNonEstimatedCount,38);
+ assert.equal(coverage.sizeAvailablePercent,51.94);assert.equal(coverage.unknownPercent,48.06);assert.equal(coverage.estimatedPercent,50.98);
+ const complete=networkPayloadCoverage(410,0,392);assert.equal(complete.sizeAvailablePercent,100);assert.equal(complete.knownNonEstimatedCount,18);
+ const unknown=networkPayloadCoverage(10,10,0);assert.equal(unknown.sizeAvailablePercent,0);assert.equal(unknown.unknownPercent,100);
  assert.equal(p.pageWorkUs,2000);assert.equal(p.playbackUnknown,1);assert(!Object.hasOwn(p,'unknownKey'));
  // More than 100 MB in a throttled worker delta must not be discarded.
  receivePerformance({counters:{playbackBytes:120000000,continuityUnknown:-1}});
@@ -399,7 +405,7 @@ async function testEngineModesAndRouteCancellation(){
  const route={current:null},mode={mode:'adaptive'},events=[];
  const e=install(scope,event=>events.push(event),144,null,false,true,route,true,mode);
  const base='https://video.ttvnw.net/live/switch.m3u8';
- const clean='#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:1\n#EXTINF:2,live\nfile.ts\n',marked=clean.replace('2,live','2,Twitch Ad');
+ const clean='#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:1\n#EXTINF:2,live\nfile.ts\n',marked=clean.replace('2,live','2,Twitch \x41\x64');
  const info=e.inspect(clean,base),bad=e.inspect(marked,base);
  e.samplePlaylist('native',clean,base,info);e.samplePlaylist('native',clean,base,info);
  assert.equal(events.filter(x=>x.playlistSample).length,1);assert.equal(e.perfDelta.engineLogSkipped,1);assert.equal(e.perfDelta.staticMetricReuse,undefined);

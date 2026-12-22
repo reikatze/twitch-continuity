@@ -115,3 +115,35 @@ const report=cut('const report=(event','const MIN_FALLBACK_HEIGHT=');
  const perf=posts.find(x=>x.__localContinuity?.performanceCounters).__localContinuity;assert.equal(perf.counters.playbackBytes,3);
  console.log('PASS: actual worker export flush orders counters before ack; bounded export reports missing/closed workers, cleans up pending requests');
 })().catch(e=>{console.error(e);process.exitCode=1});
+
+(async()=>{
+ // Execute the actual export function with a local, synthetic payload and a
+ // fake download anchor. Successful downloads must not leave a status notice.
+ const source=cut('async function exportDebugLog()','\nlet logNotice=');
+ const empty=()=>({}),zero=()=>0;
+ let downloads=0,refreshes=0,body,fail=false;
+ const scope={
+  flushPerformanceForExport:async()=>{if(fail)throw Error('synthetic export failure');return {requested:1,responded:1};},
+  diagnosticPauseGate:{paused:false,snapshot:empty},
+  qualityCapabilityProbe:{sample(){},snapshot:empty},mainVideo:()=>null,currentChannel:()=> 'test',playbackContext:empty,
+  routeState:{current:null},debug(){},videoSnapshot:empty,loggingMode:'adaptive',configurableOptions:{active:{}},
+  performance:{now:zero},quietStats:empty,quietTailGate:{snapshot:empty},shieldMode:()=> 'inactive',shielded:null,
+  backgroundGate:{snapshot:empty},playbackHealth:{snapshot:()=>({fixture:{restartPlayback:{resumed:1},verifiedViewingRecovery:{succeeded:0}}})},
+  recoveryVisibilityStats:{},recoveryContextStats:{},playbackNudgeTracker:{snapshot:empty},performanceTotals:{},
+  bufferTracker:{snapshot:empty},qualityChecks:0,qualityAttempts:0,qualitySuccesses:0,qualityRollbacks:0,
+  standbyChecks:0,standbySwitches:0,continuityTracker:{snapshot:empty},
+  performanceSnapshot:()=>({networkCoverage:{playback:{sizeAvailablePercent:51.94}}}),
+  debugLog:{snapshot:()=>({entries:[]}),exportReplacer:(_,value)=>value},
+  Blob:class{constructor(parts){body=JSON.parse(parts[0]);}},
+  URL:{createObjectURL:()=> 'blob:fixture',revokeObjectURL(){}},
+  document:{documentElement:{append(){}},createElement:()=>({click(){downloads++;},remove(){}})},
+  setTimeout(){},refreshOverlayNow(){refreshes++;},logNotice:'Issue marked'
+ };
+ const exportLog=vm.runInNewContext(source+'\nexportDebugLog',scope);
+ await exportLog();
+ assert.equal(downloads,1);assert.equal(scope.logNotice,'');assert.equal(refreshes,1);
+ assert.equal(body.playbackHealth.byContext.fixture.restartPlayback.resumed,1);
+ assert.equal(body.performance.networkCoverage.playback.sizeAvailablePercent,51.94);
+ fail=true;await exportLog();assert.equal(downloads,1);assert.equal(scope.logNotice,'Export failed; try again');assert.equal(refreshes,2);
+ console.log('PASS: diagnostic download clears success notice, preserves failure notice, exports independent recovery and coverage summaries');
+})().catch(e=>{console.error(e);process.exitCode=1});

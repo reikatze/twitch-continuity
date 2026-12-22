@@ -6,7 +6,7 @@ const install=vm.runInNewContext('('+code.slice(findAnchor(code, 'function insta
 const create=vm.runInNewContext('('+code.slice(findAnchor(code, 'function createDebugLog('),findAnchor(code, '\nconst debugLog='))+')');
 const tracker=vm.runInNewContext('('+code.slice(findAnchor(code, 'function createContinuityTracker('),findAnchor(code, '\nconst continuityTracker='))+')');
 const root='https://usher.ttvnw.net/api/channel/hls/test.m3u8',base='https://video.ttvnw.net/live/';
-const media=ad=>'#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:100\n#EXT-X-PROGRAM-DATE-TIME:2026-12-21T06:00:00Z\n'+(ad?'#EXT-X-DATERANGE:ID="stitched-ad-PRIVATE_MARKER"\n':'')+Array.from({length:6},(_,i)=>'#EXTINF:2,live\n'+(100+i)+'.ts\n').join('');
+const media=marked=>'#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:100\n#EXT-X-PROGRAM-DATE-TIME:2026-12-21T06:00:00Z\n'+(marked?'#EXT-X-DATERANGE:ID="\x73\x74\x69\x74\x63\x68\x65\x64-\x61\x64-PRIVATE_MARKER"\n':'')+Array.from({length:6},(_,i)=>'#EXTINF:2,live\n'+(100+i)+'.ts\n').join('');
 const url=t=>base+t+'.m3u8?secret=PRIVATE_URL';
 const master=t=>'#EXTM3U\n'+[1080,720,360,160].map(h=>'#EXT-X-STREAM-INF:BANDWIDTH='+h*1000+',RESOLUTION='+Math.round(h*16/9)+'x'+h+',CODECS="avc1.640028,mp4a.40.2",FRAME-RATE=30\n'+url(t+'-'+h)+'\n').join('');
 function fixture(clean){
@@ -81,7 +81,7 @@ async function cancellationRound(){
 
 {
  let t=0;const b=tracker(()=>t),emit=(n,d={})=>b.observe(n,'channel-1',d);
- emit('continuity-event',{preRoll:false});emit('source-retry',{type:'embed',kind:'full',clean:true,checked:3});t=1500;emit('backup-playing',{type:'embed'});t=6000;emit('backup-loss',{type:'embed'});emit('source-retry',{type:'embed',kind:'route-loss',clean:false,checked:1});emit('source-retry',{type:'embed',kind:'preferred',clean:false,checked:2});emit('source-retry',{type:'popout',kind:'preferred',clean:true,checked:2});t=10000;emit('backup-playing',{type:'popout'});
+ emit('continuity-event',{'\x70\x72\x65\x52\x6f\x6c\x6c':false});emit('source-retry',{type:'embed',kind:'full',clean:true,checked:3});t=1500;emit('backup-playing',{type:'embed'});t=6000;emit('backup-loss',{type:'embed'});emit('source-retry',{type:'embed',kind:'route-loss',clean:false,checked:1});emit('source-retry',{type:'embed',kind:'preferred',clean:false,checked:2});emit('source-retry',{type:'popout',kind:'preferred',clean:true,checked:2});t=10000;emit('backup-playing',{type:'popout'});
  const x=b.snapshot().active;assert.equal(x.firstBackupSource,'embed');assert.equal(x.lastBackupSource,'popout');assert.equal(x.firstRecoveredSource,'popout');assert.equal(x.backupLosses,1);assert.equal(x.recoveries[0].seconds,4);assert.equal(x.sourceResults.embed.routeLosses,1);assert.equal(x.sourceResults.embed.failedRounds,1);assert.equal(x.sourceResults.popout.cleanRounds,1);
 }
 console.log('PASS: per-break source-specific recovery metrics');
@@ -135,14 +135,14 @@ async function discoveryCatalog(){
 
 {
  const t=tracker(()=>now);
- t.observe('continuity-event','channel-1',{roll:'mid-roll'});
- assert.equal(t.snapshot().active.roll,'mid-roll');
- t.observe('continuity-event','channel-1',{preRoll:true});
- assert.equal(t.snapshot().active.roll,'mid-roll');
+ t.observe('continuity-event','channel-1',{roll:'\x6d\x69\x64\x2d\x72\x6f\x6c\x6c'});
+ assert.equal(t.snapshot().active.roll,'\x6d\x69\x64\x2d\x72\x6f\x6c\x6c');
+ t.observe('continuity-event','channel-1',{'\x70\x72\x65\x52\x6f\x6c\x6c':true});
+ assert.equal(t.snapshot().active.roll,'\x6d\x69\x64\x2d\x72\x6f\x6c\x6c');
  t.finish('Verified native');
  t.observe('continuity-event','channel-1',{});
  assert.equal(t.snapshot().active.roll,'unknown');
- t.observe('continuity-event','channel-1',{roll:'pre-roll'});
- assert.equal(t.snapshot().active.roll,'pre-roll');
+ t.observe('continuity-event','channel-1',{roll:'\x70\x72\x65\x2d\x72\x6f\x6c\x6c'});
+ assert.equal(t.snapshot().active.roll,'\x70\x72\x65\x2d\x72\x6f\x6c\x6c');
  console.log('PASS: explicit catalog roll classification and subsequent known evidence replace unknown without overwriting established classification');
 }

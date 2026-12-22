@@ -4,6 +4,8 @@ A browser userscript designed to improve continuity of Twitch live playback thro
 
 Twitch Continuity works alongside Twitch's existing player rather than replacing it with a separate video player. It aims to keep the stream progressing, preserve compatible playback quality where possible, and recover from interruptions without unnecessary player resets.
 
+**[Install Twitch Continuity](https://raw.githubusercontent.com/reikatze/twitch-continuity/refs/heads/main/twitch-continuity.user.js)** — opens the latest userscript for installation in a compatible user script manager.
+
 > [!NOTE]
 > Twitch Continuity is an independent project, not affiliated with Twitch. Results depend on stream availability, network conditions, browser behavior, and changes to Twitch's player. Uninterrupted playback is a goal, not a guarantee.
 
@@ -31,7 +33,7 @@ Compatibility can vary by browser and user script manager. Picture-in-Picture su
 ### Install the userscript
 
 1. Install a user script manager from your browser's official extension store.
-2. Download the latest available Twitch Continuity userscript from this GitHub repository or its **Releases** section. If it is distributed as a ZIP archive, extract it first.
+2. Open the [userscript on the main branch](https://raw.githubusercontent.com/reikatze/twitch-continuity/refs/heads/main/twitch-continuity.user.js) or download it directly from the repository. If you have a ZIP archive, extract it first.
 3. Locate the Twitch Continuity `.user.js` file.
 4. Import the `.user.js` file into your user script manager. If the manager does not support importing local files, create a new user script, replace its default contents with the complete contents of the downloaded file, and save it.
 5. Ensure the script is enabled and that the manager is permitted to run on Twitch. The script is configured to match:
@@ -45,7 +47,7 @@ Do not enable multiple versions of Twitch Continuity at the same time.
 
 ### Update or uninstall
 
-To update, replace the installed script with the newer version using your user script manager, then reload the Twitch tab. Verify the new version in the overlay. Your saved options and overlay preferences normally persist between updates on the same Twitch origin.
+To update, let your user script manager check the configured update URL, or replace the installed script with the newer file from the main branch, then reload the Twitch tab. Verify the new version in the overlay. Your saved options and overlay preferences normally persist between updates on the same Twitch origin.
 
 To temporarily disable the script, turn it off in your user script manager and reload Twitch. To uninstall, remove it from the manager. Saved preferences in Twitch's local site storage may remain after uninstallation.
 
@@ -144,7 +146,9 @@ The overlay shows the current retained event count and approximate log size in K
 
 Logs are held in RAM and are not automatically uploaded. Export before refreshing or closing the tab if you want to retain the session. **Clear event log** clears retained events while keeping session summaries.
 
-The performance section reports instrumented, estimated script processing time rather than actual browser process CPU utilization. Network totals represent observed or estimated request payload sizes, not exact total network-interface traffic.
+The performance section reports instrumented, estimated script processing time rather than actual browser process CPU utilization. Network totals represent observed or estimated response payload sizes, not exact total network-interface traffic. The performance section identifies the percentage of responses with available sizes, including estimates; these percentages describe response counts, not byte volume. Unknown sizes are excluded from byte totals, so the totals cannot establish actual bandwidth overhead.
+
+Playback diagnostics distinguish a player restart that resumes clock/frame progression (even during quiet fallback) from verified viewing recovery, which requires verified, unsuppressed playback. Both outcomes have separate observation timeouts.
 
 ### Report a playback issue
 

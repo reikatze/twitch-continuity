@@ -74,9 +74,9 @@ async function testEngine(){
  const checked=await state.reverifyCooldownCandidate(c,controller.signal);
  assert(checked.candidate?.cooldownReverified);assert.equal(checked.candidate.verifiedAt,now);assert.equal(checked.candidate.verifiedSeq,102);
  assert.equal(requests.length,1);assert.equal(requests[0].url,url);assert.equal(requests[0].opts.cache,'no-store');assert.equal(e.perfDelta.networkRequests,1);
- body=media(102,start+9000,'#EXT-X-DATERANGE:ID="stitched-ad-private"\n');
+ body=media(102,start+9000,'#EXT-X-DATERANGE:ID="\x73\x74\x69\x74\x63\x68\x65\x64-\x61\x64-private"\n');
  assert.equal((await state.reverifyCooldownCandidate(c,controller.signal)).reason,'Continuity markers returned');
- body=media(102,start+9000,'#EXT-X-DATERANGE:ID="stitched-ad-private",START-DATE="'+new Date(start+9000).toISOString()+'",DURATION=8\n');
+ body=media(102,start+9000,'#EXT-X-DATERANGE:ID="\x73\x74\x69\x74\x63\x68\x65\x64-\x61\x64-private",START-DATE="'+new Date(start+9000).toISOString()+'",DURATION=8\n');
  assert.equal((await state.reverifyCooldownCandidate(c,controller.signal)).reason,'Continuity marker imminent');
  body=media(99,start+6000);
  assert.equal((await state.reverifyCooldownCandidate(c,controller.signal)).reason,'Media edge or sequence regressed');

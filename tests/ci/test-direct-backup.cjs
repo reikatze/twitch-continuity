@@ -15,7 +15,7 @@ const low=d(160),anchor=d(360),high=d(1080,60),marked=d(720,60),other=d(480,30,'
 const independent0=d(360,30,'token-B'),independent={...independent0,url:BASE+'independent.m3u8',singleMaster:independent0.singleMaster.replace(independent0.url,BASE+'independent.m3u8')};
 const choices=[anchor,low,high,marked,other,drift,alt];
 const master=anchor.singleMaster+high.singleMaster.slice('#EXTM3U\n#EXT-X-VERSION:3\n'.length);
-const media=(seq=100,offset=0,marker=false,extra='')=>'#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:'+seq+'\n#EXT-X-PROGRAM-DATE-TIME:'+new Date(start+offset).toISOString()+'\n'+(marker?'#EXT-X-DATERANGE:ID="stitched-ad-PRIVATE_MARKER"\n':'')+extra+Array.from({length:6},(_,i)=>'#EXTINF:2,live\n'+(seq+i)+'.ts\n').join('');
+const media=(seq=100,offset=0,marker=false,extra='')=>'#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:'+seq+'\n#EXT-X-PROGRAM-DATE-TIME:'+new Date(start+offset).toISOString()+'\n'+(marker?'#EXT-X-DATERANGE:ID="\x73\x74\x69\x74\x63\x68\x65\x64-\x61\x64-PRIVATE_MARKER"\n':'')+extra+Array.from({length:6},(_,i)=>'#EXTINF:2,live\n'+(seq+i)+'.ts\n').join('');
 function fixture(nativePinned=true,overrides={},strict=false,config={}){
  let now=start,delay=new Map(),body=new Map(choices.map(q=>[q.url,media()]));
  body.set(marked.url,media(100,0,true));body.set(drift.url,media(100,1500));

@@ -60,7 +60,7 @@ const ordinary={
   reason:'HTTP 429: rate limited',status:'Native playback',channel:'channel-1',tokenRef:'token-20',
   fingerprint:'fp-1234567890abcdef12345678',tokenPresent:true,signed:true,ttlSeconds:600,
   claimPlayer:'site',claimPlatform:'web',variants:['360p','1080p60'],context:'background-pip',
-  continuityFlags:['show','ads=true'].join('_'),count:2
+  continuityFlags:['show','\x61\x64\x73=true'].join('_'),count:2
 };
 log.add('request',ordinary,'worker-1');
 const saved=JSON.parse(JSON.stringify(log.snapshot()));

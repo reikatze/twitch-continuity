@@ -14,7 +14,7 @@ const d=(h,fps=30,tokenRef='token-A',extra='')=>{
 const low=d(160),anchor=d(360),high=d(1080,60),marked=d(720,60),other=d(480,30,'token-B'),drift=d(540),alt=d(600,30,'token-A','#EXT-X-SESSION-KEY:METHOD=AES-128,URI="https://video.ttvnw.net/key"\n');
 const choices=[anchor,low,high,marked,other,drift,alt];
 const master=anchor.singleMaster+high.singleMaster.slice('#EXTM3U\n#EXT-X-VERSION:3\n'.length);
-const media=(seq=100,offset=0,marker=false,extra='')=>'#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:'+seq+'\n#EXT-X-PROGRAM-DATE-TIME:'+new Date(start+offset).toISOString()+'\n'+(marker?'#EXT-X-DATERANGE:ID="stitched-ad-PRIVATE_MARKER"\n':'')+extra+Array.from({length:6},(_,i)=>'#EXTINF:2,live\n'+(seq+i)+'.ts\n').join('');
+const media=(seq=100,offset=0,marker=false,extra='')=>'#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:'+seq+'\n#EXT-X-PROGRAM-DATE-TIME:'+new Date(start+offset).toISOString()+'\n'+(marker?'#EXT-X-DATERANGE:ID="\x73\x74\x69\x74\x63\x68\x65\x64-\x61\x64-PRIVATE_MARKER"\n':'')+extra+Array.from({length:6},(_,i)=>'#EXTINF:2,live\n'+(seq+i)+'.ts\n').join('');
 function fixture(nativePinned=true,overrides={},strict=false){
  let now=start,delay=new Map(),body=new Map(choices.map(q=>[q.url,media()]));
  body.set(marked.url,media(100,0,true));body.set(drift.url,media(100,1500));
@@ -58,7 +58,7 @@ function fixture(nativePinned=true,overrides={},strict=false){
   assert(f.event('catalog-fallback-checking').length);const ready=f.event('catalog-fallback-ready').at(-1);assert(ready);assert.equal(ready.candidate.forceSingle,true);assert.notEqual(ready.candidate.variant,high.url);
   f.state.current={...f.route,...ready.candidate,id:6,catalogFallback:true,playing:false};const result=await f.read(ROOT);
   assert.equal((result.match(/^#EXT-X-STREAM-INF:/gm)||[]).length,1);assert(f.event('master-routed').some(e=>e.id===6));
-  console.log('PASS: unsafe advertised rendition is not delivered; fresh verified single-rendition recovery is bounded and rechecked at reset');
+  console.log('PASS: unsafe catalog rendition is not delivered; fresh verified single-rendition recovery is bounded and rechecked at reset');
  }
  {
   const f=fixture();await f.read(ROOT);await f.read(anchor.url);

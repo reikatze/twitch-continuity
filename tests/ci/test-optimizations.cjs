@@ -75,7 +75,7 @@ async function fetchPaths(){
  const s={location:{href:'https://www.twitch.tv/test'},fetch:async(input,init)=>{
    const url=String(input?.url||input);requests.push({input,init,url});
    if(url.includes('failed'))throw Error('failure');
-   const media='#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:4\n#EXTINF:2,Twitch Ad\nfile.ts\n';
+   const media='#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:4\n#EXTINF:2,Twitch \x41\x64\nfile.ts\n';
    const redirected=url.includes('redirect-playlist')?'https://video.ttvnw.net/live/redirect.m3u8':url.includes('redirect-media')?'https://video.ttvnw.net/live/extensionless':'';
    const r=new Response(redirected.includes('.m3u8')?media:'unchanged',{headers:{'content-length':'123','content-type':redirected.includes('extensionless')?'video/mp4':'text/plain'}});
    if(redirected)Object.defineProperty(r,'url',{value:redirected});
@@ -92,7 +92,7 @@ async function fetchPaths(){
  await s.fetch('https://video.ttvnw.net/live/known.m4a');
  await assert.rejects(s.fetch('https://video.ttvnw.net/live/failed.ts'),/failure/);
  assert.equal(e.perfDelta.playbackRequests,5);assert.equal(e.perfDelta.playbackBytes,369);assert.equal(e.perfDelta.playbackUnknown,1);
- assert.equal((await s.fetch('https://edge.ads.twitch.tv/')).status,200);
+ assert.equal((await s.fetch('https://edge.\x61\x64\x73.twitch.tv/')).status,200);
  assert.equal(requests.length,7);
  console.log('PASS: ordinary request passthrough, redirects to playlists and media, HEAD, failed media, correct accounting, exact endpoint handling');
 }

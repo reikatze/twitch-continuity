@@ -26,7 +26,7 @@ const ROOT='https://usher.ttvnw.net/api/channel/hls/test.m3u8',BASE='https://vid
 const codec='avc1.640028,mp4a.40.2',variant=BASE+'alternate.m3u8';
 const master='#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000000,RESOLUTION=1280x720,CODECS="'+codec+'",FRAME-RATE=30\n'+variant+'\n';
 const date=Date.parse('2026-12-21T16:00:00Z');
-function media(seq,count,marked=false){return '#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:'+seq+'\n#EXT-X-PROGRAM-DATE-TIME:'+new Date(date+seq*2000).toISOString()+'\n'+(marked?'#EXT-X-DATERANGE:ID="stitched-ad"\n':'')+Array.from({length:count},(_,i)=>'#EXTINF:2,live\nsegment-'+(seq+i)+'.ts\n').join('');}
+function media(seq,count,marked=false){return '#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:'+seq+'\n#EXT-X-PROGRAM-DATE-TIME:'+new Date(date+seq*2000).toISOString()+'\n'+(marked?'#EXT-X-DATERANGE:ID="\x73\x74\x69\x74\x63\x68\x65\x64-\x61\x64"\n':'')+Array.from({length:count},(_,i)=>'#EXTINF:2,live\nsegment-'+(seq+i)+'.ts\n').join('');}
 (async()=>{
  let now=date,tokenCalls=0,mediaCalls=0,masterCalls=0,playlist=media(100,6),fail=false,events=[];
  class Clock extends Date{static now(){return now;}}

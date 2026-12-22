@@ -111,3 +111,34 @@ const makeWatch=extract('function createRouteRenderWatchdog(','function createBu
  assert(b.playingSeconds>87,'synthetic sequence confirms sustained healthy hidden PiP');assert(b.observedFps>29&&b.observedFps<31);assert.equal(b.stallEpisodes,0);
  console.log('PASS: synthetic progression confirms healthy background PiP clock and near-30 fps after recovery');
 }
+
+{
+ // A restart can resume the player's media clock while still in quiet fallback.
+ // That must be recorded independently of verified viewing recovery.
+ const h=makeHealth(),v={currentTime:0,readyState:4,paused:false,seeking:false,ended:false};
+ const mode='foreground-no-pip';
+ h.reset(0,mode,'native',1,'test');
+ for(let t=250;t<=30000;t+=250){v.currentTime=t/1000;h.sample(t,mode,v,'test',{expected:true,shield:true,frames:Math.round(t/1000*30),routeId:null,verified:false});}
+ let b=h.snapshot()[mode];
+ assert.equal(b.restartPlayback.requested,1);assert.equal(b.restartPlayback.resumed,1);assert.equal(b.restartPlayback.failed,0);assert.equal(b.restartPlayback.timedOut,0);
+ assert.equal(b.verifiedViewingRecovery.succeeded,0);assert.equal(b.verifiedViewingRecovery.timedOut,1);
+ assert(b.suppressedPlayingSeconds>29);
+ for(let t=30250;t<=31500;t+=250){v.currentTime=t/1000;h.sample(t,mode,v,'test',{expected:true,shield:false,frames:Math.round(t/1000*30),routeId:null,verified:true});}
+ b=h.snapshot()[mode];
+ assert.equal(b.restartPlayback.resumed,1);assert.equal(b.restartPlayback.confirmedHere,1);
+ assert.equal(b.verifiedViewingRecovery.lateRecoveries,1);assert.equal(b.verifiedViewingRecovery.confirmedHere,1);
+ assert.equal(b.restartPlayback.pending,0);assert.equal(b.verifiedViewingRecovery.pending,0);
+ // A subsequent reset supersedes a verified-viewing pending attempt without
+ // rewriting the already confirmed media restart.
+ const g=makeHealth();g.reset(0,mode,'backup',1,'test');
+ for(let t=250;t<=2000;t+=250){v.currentTime=t/1000;g.sample(t,mode,v,'test',{expected:true,shield:true,frames:Math.round(t/1000*30),routeId:1,verified:false});}
+ g.reset(2100,mode,'native',1,'test');b=g.snapshot()[mode];
+ assert.equal(b.restartPlayback.resumed,1);assert.equal(b.restartPlayback.superseded,0);assert.equal(b.verifiedViewingRecovery.superseded,1);
+ // Advancing the wrong route cannot confirm an unrelated requested reset.
+ const wrong=makeHealth();wrong.reset(0,mode,'backup',2,'test');
+ for(let t=250;t<=2500;t+=250){v.currentTime=t/1000;wrong.sample(t,mode,v,'test',{expected:true,shield:false,frames:Math.round(t/1000*30),routeId:9,verified:true});}
+ assert.equal(wrong.snapshot()[mode].restartPlayback.resumed,0);
+ assert.equal(wrong.snapshot()[mode].restartPlayback.pending,1);
+ wrong.resetFailed(mode,'backup',2);assert.equal(wrong.snapshot()[mode].restartPlayback.failed,1);
+ console.log('PASS: independent media restart and verified viewing ledgers, quiet progression, late viewing recovery, supersession and unrelated route rejection');
+}

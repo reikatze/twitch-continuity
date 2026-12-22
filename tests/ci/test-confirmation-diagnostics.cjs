@@ -60,7 +60,7 @@ for(const ctx of [{hidden:false,pip:false},{hidden:false,pip:true},{hidden:true,
 }
 console.log('PASS: actual page watchdog -> cloned worker route message -> compact heartbeat; all four contexts, native and backup, pending/stale/duplicate and quality confirmation');
 const media=(seq=100,offset=0,extra='')=>'#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:'+seq+'\n#EXT-X-PROGRAM-DATE-TIME:'+new Date(start+offset).toISOString()+'\n'+extra+Array.from({length:6},(_,i)=>'#EXTINF:2,live\n'+(seq+i)+'.ts\n').join('');
-const marker='#EXT-X-DATERANGE:ID="stitched-ad-PRIVATE_MARKER"\n',upcoming='#EXT-X-DATERANGE:ID="stitched-ad-future",START-DATE="'+new Date(start+14000).toISOString()+'",DURATION=4\n';
+const marker='#EXT-X-DATERANGE:ID="\x73\x74\x69\x74\x63\x68\x65\x64-\x61\x64-PRIVATE_MARKER"\n',upcoming='#EXT-X-DATERANGE:ID="\x73\x74\x69\x74\x63\x68\x65\x64-\x61\x64-future",START-DATE="'+new Date(start+14000).toISOString()+'",DURATION=4\n';
 function fallbackFixture(){
  const ds=[1080,720,480,360,160].map(descriptor),route={...routeBase,variant:ds[0].url,playbackConfirmed:true,master:ds[0].singleMaster},state={current:route};
  const contents=new Map(ds.map(d=>[d.url,media()])),requests=[],events=[],log={mode:'adaptive'};

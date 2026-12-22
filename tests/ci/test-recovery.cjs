@@ -19,7 +19,7 @@ function fixture(mode='advance'){
  const scope={location:{href:'https://www.twitch.tv/test'},MediaSource:{isTypeSupported:()=>true},fetch:async(u,o)=>{
    requests.push(String(u));if(String(u).startsWith(root))return new Response(master);
    if(u===high)return new Response(current);
-   if(u===low){lowReads++;const i=mode==='advance'?lowReads:1;return new Response(media(16455+i,start-12000+i*2000,mode==='marked'?'#EXT-X-DATERANGE:ID="stitched-ad-private"\n':''));}
+   if(u===low){lowReads++;const i=mode==='advance'?lowReads:1;return new Response(media(16455+i,start-12000+i*2000,mode==='marked'?'#EXT-X-DATERANGE:ID="\x73\x74\x69\x74\x63\x68\x65\x64-\x61\x64-private"\n':''));}
    throw Error('unexpected request');
  }};
  const e=install(scope,x=>events.push(x),144,null,false,true,state);

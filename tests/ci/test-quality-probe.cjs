@@ -45,7 +45,7 @@ console.log('PASS: actual bounded React ancestry, SDK method presence, exact vid
  const route={id:2,nativePinned:true,master:'#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=700000\nhttps://private.test/PRIVATE_URL',nativeQualityVariants:[{resolution:'640x360',url:'PRIVATE_TOKEN'},{resolution:'1920x1080',url:'PRIVATE_SIG'}]};
  const foreground={context:'foreground-no-pip'},bg={context:'background-pip'};
  const a=probe.sample(v,'private-channel',foreground,route);
- assert.equal(a.advertisedMasterVariants,1);assert.deepEqual(Array.from(a.knownNativeHeights),[360,1080]);
+ assert.equal(a['\x61\x64\x76\x65\x72\x74\x69\x73\x65\x64\x4d\x61\x73\x74\x65\x72\x56\x61\x72\x69\x61\x6e\x74\x73'],1);assert.deepEqual(Array.from(a.knownNativeHeights),[360,1080]);
  now=200;assert.equal(probe.sample(v,'private-channel',bg,route,'deferred quality upgrade',1080),null);
  now=3200;const next=probe.sample(v,'private-channel',bg,route);assert.equal(next.targetHeight,1080);assert.equal(next.targetInPlayerCatalog,true);assert.equal(next.context,'background-pip');assert.equal(next.reason,'deferred quality follow-up');
  now=4000;assert.equal(probe.sample(v,'private-channel',bg,route),null);

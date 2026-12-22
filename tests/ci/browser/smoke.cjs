@@ -21,6 +21,12 @@ async function run(name,engine,url){
   const projectUrl='https://github.com/reikatze/twitch-continuity';
   const projectLink=panel.getByRole('link',{name:projectUrl,exact:true});
   await projectLink.waitFor({state:'visible'});
+  assert((await panel.boundingBox()).width>=439,'Wider default overlay did not apply');
+  const wraps=await panel.locator('#twitch-continuity-overlay-body > details > summary').evaluateAll(nodes=>nodes.some(node=>{
+    const range=document.createRange();range.selectNodeContents(node);
+    return range.getBoundingClientRect().height>parseFloat(getComputedStyle(node).lineHeight)*1.55;
+  }));
+  assert.equal(wraps,false,'Compact summary wrapped at standard desktop viewport');
   assert.equal(await projectLink.getAttribute('href'),projectUrl);
   assert.equal(await projectLink.getAttribute('target'),'_blank');
   assert.equal(await projectLink.getAttribute('rel'),'noopener noreferrer');
@@ -55,6 +61,11 @@ async function run(name,engine,url){
   assert.equal(await logging.inputValue(),'verbose','Logging mode was not persisted');
   await panel.getByRole('button',{name:'Reset options to defaults'}).click();
   assert.equal(await logging.inputValue(),'adaptive','Defaults not restored');
+  const download=page.waitForEvent('download');
+  await panel.getByRole('button',{name:'Export',exact:true}).click();
+  assert((await download).suggestedFilename().endsWith('.json'),'Expected diagnostic export');
+  assert(!(await panel.textContent()).includes('Export requested'));
+  assert(!(await panel.textContent()).includes('Export failed'));
   assert.deepEqual(errors,[],'Uncaught browser JavaScript errors on local fixture');
   console.log('PASS: '+name+' initialization, overlay minimize/move/resize/reset/toggle, first-use hint, option persistence and reset');
  }finally{await browser.close();}

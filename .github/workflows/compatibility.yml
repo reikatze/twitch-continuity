@@ -24,10 +24,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - uses: actions/setup-node@v6
-        with:
-          node-version: '24'
-          package-manager-cache: false
+      - uses: ./.github/actions/setup-node
       - name: Check public endpoint shapes
         env:
           TC_CHANNEL: ${{ inputs.channel }}

@@ -1,70 +1,86 @@
-# Twitch Continuity
+<p align="center">
+  <img src="./icon.png" alt="Twitch Continuity project icon" width="128" height="128">
+</p>
 
-A browser userscript designed to improve continuity of Twitch live playback through verified backup stream selection, adaptive quality recovery, and local playback diagnostics.
+<h1 align="center">Twitch Continuity</h1>
 
-Twitch Continuity works alongside Twitch's existing player rather than replacing it with a separate video player. It aims to keep the stream progressing, preserve compatible playback quality where possible, and recover from interruptions without unnecessary player resets.
+<p align="center">
+  A lightweight userscript for more resilient Twitch live playback.
+</p>
 
-**[Install Twitch Continuity](https://raw.githubusercontent.com/reikatze/twitch-continuity/refs/heads/main/twitch-continuity.user.js)** — opens the latest userscript for installation in a compatible user script manager.
+<p align="center">
+  <a href="https://raw.githubusercontent.com/reikatze/twitch-continuity/refs/heads/main/twitch-continuity.user.js"><strong>Install userscript</strong></a>
+  · <a href="https://github.com/reikatze/twitch-continuity/releases">Releases</a>
+  · <a href="https://github.com/reikatze/twitch-continuity/discussions">Discussions</a>
+  · <a href="https://github.com/reikatze/twitch-continuity/issues">Issues</a>
+</p>
+
+<p align="center">
+  <a href="#installation">Installation</a>
+  · <a href="#getting-started">Getting started</a>
+  · <a href="#configurable-options">Settings</a>
+  · <a href="#how-it-works">How it works</a>
+  · <a href="#diagnostics-and-performance">Diagnostics</a>
+  · <a href="#resource-footprint">Performance</a>
+  · <a href="#troubleshooting">Troubleshooting</a>
+  · <a href="#development-and-validation">Development</a>
+</p>
+
+---
+
+Twitch Continuity works alongside Twitch's existing player rather than replacing it with a separate video player. It aims to keep the stream progressing through verified backup selection, adaptive quality recovery, and playback diagnostics, while limiting unnecessary player resets and resource usage.
 
 > [!NOTE]
 > Twitch Continuity is an independent project, not affiliated with Twitch. Results depend on stream availability, network conditions, browser behavior, and changes to Twitch's player. Uninterrupted playback is a goal, not a guarantee.
 
 ## Features
 
-- Automatic detection of continuity events and playback stalls.
-- Verified same-quality and lower-resolution backup selection.
-- Player-managed quality selection on compatible multi-rendition routes.
-- Recovery from stalled playback, stale playlists, and unavailable backups.
-- Support for foreground and background playback, with and without Picture-in-Picture (PiP).
-- Configurable quiet fallback when a suitable backup is unavailable.
-- Adaptive protection against unnecessary requests after access denials or rate limits.
-- Movable, resizable, minimizable overlay with live playback information and diagnostic counters.
-- RAM-only diagnostic recording, adjustable logging detail, and JSON export.
+| Capability | What it does |
+| --- | --- |
+| **Verified playback recovery** | Detects continuity events, stalls, stale playlists, and unavailable backups. Checks compatible same-quality and lower-resolution alternatives before switching. |
+| **Quality awareness** | Preserves a usable rendition catalog where supported, allowing Twitch's player to manage quality. |
+| **Context-aware playback** | Supports foreground and background playback, with and without Picture-in-Picture (PiP). Configurable quiet fallback reduces disruption when a suitable alternative is unavailable. |
+| **Conservative request handling** | Uses bounded searches and adaptive request protection to reduce redundant requests after access denials or rate limits. |
+| **Customizable diagnostics** | Movable, resizable, minimizable overlay; local, RAM-only event recording; adjustable logging detail; JSON export. |
 
-## Resource footprint
-
-Twitch Continuity is designed to reuse Twitch's existing player, avoid redundant work, and keep diagnostics bounded. The following examples come from two previous live-playback diagnostic exports with default settings (Adaptive logging). Both sessions included two detected continuity events and a successful worker-counter flush.
-
-| Metric | 64-minute session (v1.0.0) | 10-minute session (v1.0.1) |
-| --- | ---: | ---: |
-| Estimated average script CPU (single-core equivalent) | 0.06% | 0.12% |
-| Total sampled script processing time | 2.27 s | 0.73 s |
-| RAM-only retained diagnostic log (approx. serialized size) | 2.57 MB | 1.04 MB |
-| Tracked additional network payload (session total) | 30.08 MB | 9.97 MB |
-| Tracked additional network payload (normalized per hour) | 28.17 MB/h | 58.57 MB/h |
-| Additional response-size coverage (by response count) | 100% | 98.21% |
-
-**How these figures were calculated:** CPU is the script's instrumented synchronous work divided by total session time (3,843 s and 613 s), not browser-process CPU usage. The log figures estimate the serialized size of retained diagnostic entries at export, not the total in-memory JavaScript heap or browser RAM. Additional network payload combines tracked continuity request-body and response sizes; most of these response sizes were estimates (392 of 410 and 161 of 168 responses, respectively). Three additional response sizes were unavailable in the shorter session. Network totals exclude unknown sizes, protocol overhead, normal video traffic, and other traffic not captured by the counters. Hourly figures are the observed session totals normalized by session length, not guaranteed future usage. MB means 1,000,000 bytes.
-
-These are illustrative historical samples, not controlled measurements of v1.0.4 or guaranteed limits. Actual CPU, RAM, and network usage vary with browser, logging mode, playback duration, stream conditions, and recovery activity. A full browser-memory and network comparison against native playback has not yet been measured.
+The script uses the native Twitch player and does not require a separate playback service.
 
 ## Installation
 
 ### Requirements
 
-- A desktop browser with support for user scripts, such as a current Chromium-based browser or Firefox.
+- A desktop browser, such as a current Chromium-based browser or Firefox.
 - A compatible user script manager capable of injecting scripts into the page context at `document-start`.
 
 Compatibility can vary by browser and user script manager. Picture-in-Picture support depends on the browser.
 
-### Install the userscript
+### Quick install
 
 1. Install a user script manager from your browser's official extension store.
-2. Open the [userscript on the main branch](https://raw.githubusercontent.com/reikatze/twitch-continuity/refs/heads/main/twitch-continuity.user.js) or download it directly from the repository. If you have a ZIP archive, extract it first.
-3. Locate the Twitch Continuity `.user.js` file.
-4. Import the `.user.js` file into your user script manager. If the manager does not support importing local files, create a new user script, replace its default contents with the complete contents of the downloaded file, and save it.
-5. Ensure the script is enabled and that the manager is permitted to run on Twitch. The script is configured to match:
-   - `https://www.twitch.tv/*`
-   - `https://player.twitch.tv/*`
-6. Open or reload a Twitch live stream. The **Twitch Continuity** overlay should appear automatically on the first run.
+2. Open the **[latest published userscript](https://raw.githubusercontent.com/reikatze/twitch-continuity/refs/heads/main/twitch-continuity.user.js)** and confirm installation in your manager.
+3. Enable the script, allow it to run on Twitch, and open or reload a live stream.
+4. The **Twitch Continuity** overlay should appear automatically on first use. If it is hidden, press <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>B</kbd>.
 
-If a `.user.js` file is available directly in the repository, opening its **Raw** view may also trigger the user script manager's installation prompt.
+> [!TIP]
+> Enable only one version of Twitch Continuity at a time. The version displayed in the overlay identifies the script you are actually running; the development source on the main branch may be newer than the published userscript.
 
-Do not enable multiple versions of Twitch Continuity at the same time.
+<details>
+<summary>Manual installation and supported page addresses</summary>
+
+If the installation link does not trigger your manager's installation prompt, download the `.user.js` file directly from the repository. If you downloaded a ZIP archive, extract it first. Import the complete file into your manager, or create a new user script and replace its default contents with the complete downloaded script.
+
+The userscript is configured to match:
+
+- `https://www.twitch.tv/*`
+- `https://player.twitch.tv/*`
+
+Make sure your script manager permits it to run on these addresses.
+
+</details>
 
 ### Update or uninstall
 
-To update, let your user script manager check the configured update URL, or replace the installed script with the newer file from the main branch, then reload the Twitch tab. Verify the new version in the overlay. Your saved options and overlay preferences normally persist between updates on the same Twitch origin.
+To update, let your user script manager check its configured update URL, or replace the installed script with the newer published file from the main branch, then reload Twitch. Verify the new version in the overlay. Saved options and overlay preferences normally persist between updates on the same Twitch origin.
 
 To temporarily disable the script, turn it off in your user script manager and reload Twitch. To uninstall, remove it from the manager. Saved preferences in Twitch's local site storage may remain after uninstallation.
 
@@ -72,11 +88,13 @@ To temporarily disable the script, turn it off in your user script manager and r
 
 The overlay is visible by default and remembers your visibility preference. On first use, it shows a shortcut hint until you hide the overlay for the first time.
 
+### Keyboard shortcuts and overlay controls
+
 | Action | Control |
 | --- | --- |
-| Show or hide the overlay | `Alt + Shift + B` |
-| Restore audio manually | `Alt + Shift + U` |
-| Export the diagnostic log | `Alt + Shift + L` or **Export** |
+| Show or hide the overlay | <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>B</kbd> |
+| Restore audio manually | <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>U</kbd> |
+| Export the diagnostic log | <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>L</kbd> or **Export** |
 | Mark a playback issue in the log | **Mark issue** |
 | Move the overlay | Drag the header |
 | Resize the overlay | Drag either bottom corner |
@@ -84,6 +102,8 @@ The overlay is visible by default and remembers your visibility preference. On f
 | Restore overlay size and position | Header **Reset** button |
 
 Hiding or minimizing the overlay does not disable the continuity engine. Overlay layout and visibility are remembered where browser site storage is available.
+
+### What the overlay shows
 
 The overlay contains six independently collapsible sections:
 
@@ -98,7 +118,10 @@ The overlay contains six independently collapsible sections:
 
 ## Configurable options
 
-Expand **Configurable options** in the overlay to change settings using dropdown menus. The default configuration is the recommended starting point.
+Expand **Configurable options** in the overlay to change settings using dropdown menus. The defaults are the recommended starting point.
+
+> [!IMPORTANT]
+> Keep **Strict marked segments** disabled for ordinary playback. This experimental mode can cause buffering, stalls, or skipped playback.
 
 | Option | Default | Available values | Description |
 | --- | --- | --- | --- |
@@ -124,7 +147,7 @@ Request rejection diagnostics remain enabled in every logging mode, even when ad
 
 Twitch delivers live video using HTTP Live Streaming (HLS). HLS uses playlists to describe available stream qualities and the media segments required for playback. Twitch Continuity observes relevant playlist requests in the page and eligible player workers.
 
-The basic playback flow is:
+### Playback flow
 
 1. **Monitor the native stream.** The script inspects relevant HLS playlists, detects continuity markers, and checks whether the current media timeline is progressing.
 2. **Search for compatible backups.** When an interruption is detected or anticipated, it checks alternative stream sources and prioritizes candidates that are compatible with the current codec and quality.
@@ -147,7 +170,11 @@ Twitch Continuity distinguishes all four playback contexts:
 | Background, without PiP | Monitoring and recovery continue when the browser permits; unnecessary resets and visual checks may be deferred. |
 | Background, with PiP | The script attempts to maintain progressing PiP playback and recover when needed, while using context-aware playback confirmation and recovery policies. |
 
-Quality selection and recovery are not guaranteed to behave identically in every context. Browsers can throttle or freeze background tabs, and Twitch's own adaptive quality behavior may select lower resolutions. Some optional route transitions may be delayed until playback is healthy or the tab becomes active. The script cannot override all browser-imposed scheduling or media restrictions. If an interruption starts during preserved background playback, returning to a progressing foreground player without PiP allows bounded optional verification of the current rendition catalog. If no clean native rendition is verified, independent sources can be checked in rotating, rate-limited rounds. A fresh compatible candidate must pass the existing reset-time verification; otherwise the current player keeps progressing. Optional searches stop when playback is paused, the context changes, or the clean tail has been verified.
+Quality selection and recovery are not guaranteed to behave identically in every context. Browsers can throttle or freeze background tabs, and Twitch's own adaptive quality behavior may select lower resolutions. Some optional route transitions may be delayed until playback is healthy or the tab becomes active. The script cannot override all browser-imposed scheduling or media restrictions.
+
+If an interruption starts during preserved background playback, returning to a progressing foreground player without PiP allows bounded optional verification of the current rendition catalog. If no clean native rendition is verified, independent sources can be checked in rotating, rate-limited rounds.
+
+A fresh compatible candidate must pass the existing reset-time verification; otherwise the current player keeps progressing. Optional searches stop when playback is paused, the context changes, or the clean tail has been verified.
 
 ## Diagnostics and performance
 
@@ -161,22 +188,28 @@ Quality selection and recovery are not guaranteed to behave identically in every
 
 The overlay shows the current retained event count and approximate log size in KB. The event log is bounded to limit memory growth, with separate retention for important events. Diagnostic recording pauses during intentional playback pauses and resumes when playback resumes; the engine may perform necessary playback bookkeeping while recording is paused.
 
+> [!IMPORTANT]
+> Logs are held in RAM and are not automatically uploaded. Export before refreshing or closing the tab if you want to retain the session. **Clear event log** clears retained events while keeping session summaries.
+
+The performance section reports instrumented, estimated script processing time rather than actual browser process CPU utilization. Network totals represent observed or estimated response payload sizes, not exact total network-interface traffic. The performance section identifies the percentage of responses with available sizes, including estimates; these percentages describe response counts, not byte volume. Unknown sizes are excluded from byte totals, so the totals cannot establish actual bandwidth overhead.
+
+<details>
+<summary>Detailed diagnostic event reference</summary>
+
 Audio restoration diagnostics include `audio-restore-deferred`, `audio-restore-completed`, `audio-restore-cancelled`, and `audio-restore-blocked`. These distinguish clean visible playback waiting for browser audio permission from an active quiet shield. If an apparently permitted unmute synchronously pauses a previously playing video, the script makes one muted resume attempt and waits for an explicit audio restoration request rather than retrying the unmute.
 
 Rejected auxiliary and GraphQL fetches are recorded as `request` diagnostics by broad endpoint category and failure class. Repeated identical categories are rate-limited; raw error messages, request bodies, headers, and signed URLs are not included. Original fetch rejection behavior is preserved without retries, simulated successes, or suppression of Twitch's own promise errors.
 
-Logs are held in RAM and are not automatically uploaded. Export before refreshing or closing the tab if you want to retain the session. **Clear event log** clears retained events while keeping session summaries.
-
-The performance section reports instrumented, estimated script processing time rather than actual browser process CPU utilization. Network totals represent observed or estimated response payload sizes, not exact total network-interface traffic. The performance section identifies the percentage of responses with available sizes, including estimates; these percentages describe response counts, not byte volume. Unknown sizes are excluded from byte totals, so the totals cannot establish actual bandwidth overhead.
-
 Playback diagnostics distinguish a player restart that resumes clock/frame progression (even during quiet fallback) from verified viewing recovery, which requires verified, unsuppressed playback. Both outcomes have separate observation timeouts. Continuity event summaries separately count optional pass-recovery rounds, catalog verification outcomes and independent check outcomes under `passRecovery`. A verified clean-tail release is recorded as restored viewing while the event remains active until the native playlist itself clears; later reengagement of quiet fallback is also recorded.
+
+</details>
 
 ### Report a playback issue
 
 1. Reproduce the issue, ideally with **Adaptive** or **Verbose** logging.
 2. Click **Mark issue** when you notice the problem, if possible.
-3. Click **Export** or press `Alt + Shift + L` before reloading the page.
-4. Review the exported JSON file and attach it to a GitHub issue if you are comfortable sharing it.
+3. Click **Export** or press <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>L</kbd> before reloading the page.
+4. Review the exported JSON file and attach it to a [GitHub issue](https://github.com/reikatze/twitch-continuity/issues) if you are comfortable sharing it.
 
 Please include:
 
@@ -190,23 +223,120 @@ Please include:
 
 Diagnostic exports are designed to omit raw access tokens, signatures, credentials, full request URLs, and channel names, using filtered information and anonymous channel aliases instead. Always review the file before sharing it publicly. Do not attach unredacted browser network captures or authorization headers.
 
+## Resource footprint
+
+Twitch Continuity is designed to reuse Twitch's existing player, avoid redundant work, and keep diagnostics bounded. These historical measurements are from two live-playback diagnostic exports using default settings (Adaptive logging). Both sessions included two detected continuity events and a successful worker-counter flush.
+
+| Metric | 64-minute session (v1.0.0) | 10-minute session (v1.0.1) |
+| --- | ---: | ---: |
+| Estimated average script CPU (single-core equivalent) | 0.06% | 0.12% |
+| Total sampled script processing time | 2.27 s | 0.73 s |
+| RAM-only retained diagnostic log (approx. serialized size) | 2.57 MB | 1.04 MB |
+| Tracked additional network payload (session total) | 30.08 MB | 9.97 MB |
+| Tracked additional network payload (normalized per hour) | 28.17 MB/h | 58.57 MB/h |
+| Additional response-size coverage (by response count) | 100% | 98.21% |
+
+These are illustrative historical samples, not controlled measurements of the current release or guaranteed limits. Actual CPU, RAM, and network usage vary with browser, logging mode, playback duration, stream conditions, and recovery activity. A full browser-memory and network comparison against native playback has not yet been measured.
+
+CPU is estimated script processing, log size is approximate serialized diagnostic data (not total RAM), and network figures represent tracked additional payloads rather than total connection traffic.
+
+<details>
+<summary>Measurement methodology and limitations</summary>
+
+**How these figures were calculated:** CPU is the script's instrumented synchronous work divided by total session time (3,843 s and 613 s), not browser-process CPU usage. The log figures estimate the serialized size of retained diagnostic entries at export, not the total in-memory JavaScript heap or browser RAM. Additional network payload combines tracked continuity request-body and response sizes; most of these response sizes were estimates (392 of 410 and 161 of 168 responses, respectively). Three additional response sizes were unavailable in the shorter session. Network totals exclude unknown sizes, protocol overhead, normal video traffic, and other traffic not captured by the counters. Hourly figures are the observed session totals normalized by session length, not guaranteed future usage. MB means 1,000,000 bytes.
+
+</details>
+
 ## Troubleshooting
 
-**The overlay does not appear.** Check that the script and user script manager are enabled, that the manager has permission to run on Twitch, and that the page was reloaded after installation. Press `Alt + Shift + B` in case the overlay was previously hidden.
+Try the relevant steps below before exporting a diagnostic log.
 
-**Playback buffers or freezes.** Keep strict marked segments disabled. Try a lower minimum fallback resolution, leave automatic recovery enabled, and export a diagnostic log if the problem persists. Compare behavior with the script disabled to help separate stream or network conditions from script-related issues.
+<details>
+<summary><strong>The overlay does not appear</strong></summary>
 
-**Quality is lower than expected.** Twitch's player may select a lower rendition based on available bandwidth, background-tab policy, or the verified backup catalog. Review the active resolution and codec information. Raising the minimum fallback resolution limits lower-resolution backup selection but does not guarantee higher native playback quality.
+Check that the script and user script manager are enabled, that the manager has permission to run on Twitch, and that the page was reloaded after installation. Press <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>B</kbd> in case the overlay was previously hidden.
 
-**Playback freezes in background PiP.** Return to the Twitch tab if needed to resume playback, then export a diagnostic log before refreshing. Include the playback context and whether activating the tab resolved the issue.
+</details>
 
-**Audio remains muted.** If the browser has not yet permitted audible autoplay, Twitch Continuity releases the visual shield without forcing an unmute that could pause the player. Interact with the Twitch page or press `Alt + Shift + U` to request audio restoration explicitly. The script does not automatically resume a deliberately paused video. If necessary, disable Quiet fallback and apply the change by reloading.
+<details>
+<summary><strong>Playback buffers or freezes</strong></summary>
 
-**The player reports access or rate-limit errors.** Keep adaptive request protection enabled, allow its cooldowns to complete, and avoid repeated refreshes. If necessary, test with endpoint protection disabled and reload.
+Keep strict marked segments disabled. Try a lower minimum fallback resolution, leave automatic recovery enabled, and export a diagnostic log if the problem persists. Compare behavior with the script disabled to help separate stream or network conditions from script-related issues.
+
+</details>
+
+<details>
+<summary><strong>Quality is lower than expected</strong></summary>
+
+Twitch's player may select a lower rendition based on available bandwidth, background-tab policy, or the verified backup catalog. Review the active resolution and codec information. Raising the minimum fallback resolution limits lower-resolution backup selection but does not guarantee higher native playback quality.
+
+</details>
+
+<details>
+<summary><strong>Playback freezes in background PiP</strong></summary>
+
+Return to the Twitch tab if needed to resume playback, then export a diagnostic log before refreshing. Include the playback context and whether activating the tab resolved the issue.
+
+</details>
+
+<details>
+<summary><strong>Audio remains muted</strong></summary>
+
+If the browser has not yet permitted audible autoplay, Twitch Continuity releases the visual shield without forcing an unmute that could pause the player. Interact with the Twitch page or press <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>U</kbd> to request audio restoration explicitly. The script does not automatically resume a deliberately paused video. If necessary, disable Quiet fallback and apply the change by reloading.
+
+</details>
+
+<details>
+<summary><strong>The player reports access or rate-limit errors</strong></summary>
+
+Keep adaptive request protection enabled, allow its cooldowns to complete, and avoid repeated refreshes. If necessary, test with endpoint protection disabled and reload.
+
+</details>
+
+## Development and validation
+
+### Source and build
+
+The readable development source lives in [`src/`](./src/), with the version and source assembly order defined in [`src/manifest.json`](./src/manifest.json). The published [`twitch-continuity.user.js`](./twitch-continuity.user.js) is generated and minified by the build, while the original source formatting and comments remain intact.
+
+Use Node.js 24. The userscript build does not require npm dependencies:
+
+```sh
+node tools/build-userscript.cjs
+node tools/build-userscript.cjs --check
+node tests/ci/checks.cjs
+node --test --test-concurrency=1 tests/ci/test-*.cjs
+```
+
+The build also supports `--readable` to assemble readable output without replacing the published file. Edit the source sections instead of manually editing the generated userscript.
+
+<details>
+<summary>Browser smoke tests</summary>
+
+The Chromium and Firefox smoke tests run against local fixtures using a pinned Playwright version. With the browser-test lockfile present:
+
+```sh
+npm ci --prefix tests/ci/browser
+./tests/ci/browser/node_modules/.bin/playwright install --with-deps chromium firefox
+node tests/ci/browser/smoke.cjs
+```
+
+On a checkout predating the lockfile, use the Playwright version pinned in the relevant workflow. The browser tests do not need a live Twitch session.
+
+</details>
+
+### GitHub Actions
+
+| Workflow responsibility | Purpose |
+| --- | --- |
+| Routine CI | Validates the userscript distribution, runs synthetic regressions, and exercises the local Chromium and Firefox smoke fixtures. |
+| **Publish userscript** | Manually triggered from the main branch. Builds and validates the candidate, verifies its exact checksum in a separate publication job, and commits only the compiled userscript when all required checks pass. |
+| **Release validation** | Validates the exact tagged or selected commit and verifies the userscript archive and checksum. |
+| **Check playback compatibility** | Manually checks endpoint and playlist shapes for a supplied live public channel; it never publishes or changes repository files. Its results do not establish verified playback. |
+
+Open the repository's [Actions tab](https://github.com/reikatze/twitch-continuity/actions) to view available workflows and their results. Live compatibility checks remain separate from routine deterministic validation.
 
 ## Acknowledgments
-
-Automated regression tests cover playback routing, recovery, options, diagnostics, and related functionality.
 
 The source contains references and attribution to prior technical work by pixeltris and Brave; the continuity selection, recovery, and diagnostics are independently implemented. See the userscript's source comments for the original references.
 

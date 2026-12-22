@@ -1,0 +1,73 @@
+name: Continuity CI
+
+on:
+  push:
+    branches: ['main']
+    paths-ignore:
+      - 'README.md'
+      - 'SOURCE-DEVELOPMENT.md'
+      - 'docs/**/*.md'
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: continuity-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validation:
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    outputs:
+      run_tests: ${{ steps.scope.outputs.run_tests }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          # The pull request merge commit and its first parent are needed for
+          # a conservative documentation-only comparison.
+          fetch-depth: 2
+      - name: Determine validation scope
+        id: scope
+        shell: bash
+        env:
+          TC_EVENT_NAME: ${{ github.event_name }}
+          TC_PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          run_tests="$(bash .github/scripts/validation-scope.sh)"
+          [[ "$run_tests" == 'true' || "$run_tests" == 'false' ]]
+          printf 'run_tests=%s\n' "$run_tests" >> "$GITHUB_OUTPUT"
+          if [[ "$run_tests" == 'false' ]]; then
+            echo 'Only documentation changed. No runtime validation is required.'
+          fi
+      - uses: ./.github/actions/setup-node
+        if: steps.scope.outputs.run_tests != 'false'
+      - name: Validate syntax, metadata, version and static credentials
+        if: steps.scope.outputs.run_tests != 'false'
+        run: node tests/ci/checks.cjs
+      - name: Run all synthetic regressions and source build tests
+        if: steps.scope.outputs.run_tests != 'false'
+        # Includes test-distribution.cjs, previously run separately.
+        run: node --test --test-concurrency=1 tests/ci/test-*.cjs
+
+  browser-smoke:
+    needs: validation
+    # Avoid starting a standard runner for documentation-only PRs or when
+    # lightweight validation has failed.
+    if: needs.validation.outputs.run_tests != 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-node
+        with:
+          cache-browser: 'true'
+      - uses: ./.github/actions/setup-browser
+      - name: Test the userscript on local fixture in both browsers
+        run: node tests/ci/browser/smoke.cjs

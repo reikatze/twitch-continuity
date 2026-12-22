@@ -10,9 +10,6 @@
 
 <p align="center">
   <a href="https://raw.githubusercontent.com/reikatze/twitch-continuity/refs/heads/main/twitch-continuity.user.js"><strong>Install userscript</strong></a>
-  · <a href="https://github.com/reikatze/twitch-continuity/releases">Releases</a>
-  · <a href="https://github.com/reikatze/twitch-continuity/discussions">Discussions</a>
-  · <a href="https://github.com/reikatze/twitch-continuity/issues">Issues</a>
 </p>
 
 <p align="center">
@@ -31,7 +28,7 @@
 Twitch Continuity works alongside Twitch's existing player rather than replacing it with a separate video player. It aims to keep the stream progressing through verified backup selection, adaptive quality recovery, and playback diagnostics, while limiting unnecessary player resets and resource usage.
 
 > [!NOTE]
-> Twitch Continuity is an independent project, not affiliated with Twitch. Results depend on stream availability, network conditions, browser behavior, and changes to Twitch's player. Uninterrupted playback is a goal, not a guarantee.
+> Twitch Continuity is an independent project, not affiliated with Twitch. Results depend on stream availability, network conditions, browser behavior, and changes to Twitch's player.
 
 ## Features
 
@@ -62,7 +59,7 @@ Compatibility can vary by browser and user script manager. Picture-in-Picture su
 4. The **Twitch Continuity** overlay should appear automatically on first use. If it is hidden, press <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>B</kbd>.
 
 > [!TIP]
-> Enable only one version of Twitch Continuity at a time. The version displayed in the overlay identifies the script you are actually running; the development source on the main branch may be newer than the published userscript.
+> Enable only one version of Twitch Continuity at a time. The version displayed in the overlay identifies the script you are actually running.
 
 <details>
 <summary>Manual installation and supported page addresses</summary>

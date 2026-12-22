@@ -2,6 +2,21 @@
   const retryCooldown = 4000, failedVariantCooldown = 12000, maxLosses = 3;
   const sweepInterval = 4000, masterRefreshInterval = 12000, parallelPerSource = 2;
   const types = ['embed', 'popout', 'autoplay', 'picture-by-picture'];
+  // Secondary contexts are never included in routine warming or preferred sweeps.
+  const secondaryTypes = ['mobile_web', 'frontpage', 'site'];
+
+  function readLiveSequence(lines) {
+    let value;
+    for (const raw of lines) {
+      const line = raw.trim();
+      if (!/^#EXT-X-TWITCH-LIVE-SEQUENCE(?::|$)/.test(line)) continue;
+      if (value !== undefined) return undefined;
+      const match = /^#EXT-X-TWITCH-LIVE-SEQUENCE:(\d+)$/.exec(line);
+      if (!match || !Number.isSafeInteger(Number(match[1]))) return undefined;
+      value = Number(match[1]);
+    }
+    return value;
+  }
   const continuityTag = line => /^#EXT-X-DATERANGE:/i.test(line) && /\x73\x74\x69\x74\x63\x68\x65\x64|X-TV-TWITCH-\x41\x44-/i.test(line);
   const continuityTitle = line => /^#EXTINF:[^,]*,\s*(?:(?:Amazon|Twitch)\s+\x41\x64\b|\x61\x64(?:\x76\x65\x72\x74\x69\x73\x65\x6d\x65\x6e\x74)?\s*$|\x73\x74\x69\x74\x63\x68\x65\x64[- ]\x61\x64)/i.test(line);
   const markedSegments = new Map(), deniedSegments = new Map();
@@ -104,6 +119,7 @@
       ambiguous,
       unknownTimeline,
       rangeCount: ranges.length,
+      liveSequence: readLiveSequence(lines),
       openCue: cue,
       upcomingStart: upcoming?.start,
       upcomingSeconds: upcoming ? (upcoming.start - time) / 1000 : undefined

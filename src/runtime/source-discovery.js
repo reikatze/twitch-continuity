@@ -173,7 +173,7 @@
       if (!best || rank(result, best) < 0) best = result;
       giveFirst(result);
     }
-    const jobs = pools.map(async({type, p}, index) => {
+    async function runPool({type, p}, index, secondary = false) {
       const list = adaptive && index > 0 ? (await Promise.all([p, wait(Math.min(180, 90 + 30 * (index - 1)))]))[0] : await p;
       if (!list.length || stop || st.epoch !== epoch) return;
       const exactCodec = x => canonicalCodecs(x.codecs) === canonicalCodecs(v.codecs) ? 0 : 1;
@@ -187,7 +187,7 @@
       add(lower.at(-1), true);
       for (const b of exact) add(b, false);
       for (const b of lower) add(b, true);
-      const queue = quick ? [...ordered.values()].slice(0, 2) : [...ordered.values()];
+      const queue = quick || secondary ? [...ordered.values()].slice(0, 2) : [...ordered.values()];
       total += queue.length;
       if (adaptive) roundEvidence.set(type, {total: queue.length, finished: 0, clean: false});
       if (routeState) for (const b of list) if (!ordered.has(b.url)) report({
@@ -203,11 +203,27 @@
         if (stop || st.epoch !== epoch) return;
         await Promise.allSettled(queue.slice(i, i + parallelPerSource).map(({b, lower}) => probe(type, b, lower)));
       }
-    });
-    const done = Promise.allSettled(jobs);
+    }
+    const done = Promise.allSettled(pools.map((pool, index) => runPool(pool, index)));
     await Promise.race([first, done]);
     if (best?.v.lower || !best && delayed) {
       await Promise.race([done, wait(300)]);
+    }
+    // Only extend an exhausted foreground full sweep. Keep the existing selection,
+    // verification, cancellation and request-protection paths for secondary sources.
+    if (adaptive && st.epoch === epoch && (best || delayed)) st.secondaryFailures = 0;
+    if (adaptive && !quick && !idleJob && !best && !delayed && st.epoch === epoch && !searchController.signal.aborted) {
+      if (checked > 0 && !backgroundSuppressNative(v.root.channel)) {
+        st.secondaryFailures = Math.min(2, (st.secondaryFailures || 0) + 1);
+        const policy = freshPlaybackPolicy(v.root.channel, null);
+        if (st.secondaryFailures >= 2 && policy && !policy.hidden && !policy.pip) {
+          const type = nextSecondarySource(v.root, Date.now());
+          if (type) {
+            await raceBudget(Promise.allSettled([runPool({type, p: getMaster(v.root, type, searchController.signal)}, 0, true)]), startupBudget);
+            if (best || delayed) st.secondaryFailures = 0;
+          }
+        }
+      }
     }
     stop = true;
     searchController.abort();

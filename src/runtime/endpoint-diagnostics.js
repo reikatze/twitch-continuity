@@ -34,6 +34,7 @@
     'native-variants',
     'frontpage',
     'mobile',
+    'mobile_web',
     'theatre',
     'unknown'
   ].includes(x) ? x : 'unknown';

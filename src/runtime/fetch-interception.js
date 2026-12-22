@@ -327,6 +327,7 @@
         st.last = seq(s, inspection);
         st.next = 0;
         st.attempts = 0;
+        st.secondaryFailures = 0;
         st.lastFullAt = -Infinity;
         st.using = false;
         st.active = null;

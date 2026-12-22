@@ -35,15 +35,64 @@ function playbackContext(v, doc = document) {
   return{hidden, pip, visual: !hidden || pip, context: (hidden ? 'background' : 'foreground') + (pip ? '-pip' : '-no-pip')};
 }
 
+// External media elements must not become targets for playback or audio control.
+function nativeVideoCandidate(video) {
+  if (!video?.isConnected) return false;
+  try {
+    const source = video.currentSrc || video.src;
+    if (source && /^https?:/i.test(source)) {
+      const host = new URL(source).hostname;
+      if (!/(^|\.)(twitch\.tv|ttvnw\.net)$/.test(host)) return false;
+    }
+  } catch {}
+  return true;
+}
+
+function playerContainer(video) {
+  try {
+    return !!video.closest?.('[data-a-target="video-player"],[data-test-selector="video-player"],.video-player');
+  } catch {
+    return false;
+  }
+}
+
+let videoBindingAt = -Infinity, videoBindingChannel = '', videoBindingRoute = null, videoBinding = null;
+
+function selectPrimaryVideo(candidates, channel, id, now) {
+  if (!candidates.length) return null;
+  candidates.sort((a, b) => Number(b.container) - Number(a.container) || b.area - a.area);
+  const preferred = candidates[0].container ? candidates.filter(c => c.container) : candidates;
+  if (preferred.length < 2) return preferred[0].video;
+  const sameScope = videoBindingChannel === channel && videoBindingRoute === id;
+  if (!sameScope || now < videoBindingAt || now - videoBindingAt >= 5000) {
+    videoBindingAt = now;
+    videoBindingChannel = channel;
+    videoBindingRoute = id;
+    videoBinding = null;
+    // Bounded, read-only binding discovery; a field match alone is not sufficient.
+    for (const candidate of preferred.slice(0, 2)) {
+      if (typeof locateQualityController !== 'function') continue;
+      try {
+        const result = locateQualityController(candidate.video, document);
+        if (result.controller?.binding === 'verified') {
+          videoBinding = candidate.video;
+          return videoBinding;
+        }
+      } catch {}
+    }
+  }
+  return preferred.some(c => c.video === videoBinding) ? videoBinding : preferred[0].video;
+}
+
 function mainVideo(force = false, channel = currentChannel()) {
   const pip = document.pictureInPictureElement;
-  if (pip?.tagName === 'VIDEO' && pip.isConnected) return pip;
+  if (pip?.tagName === 'VIDEO' && nativeVideoCandidate(pip)) return pip;
   const now = performance.now();
   const route = routeState.current, id = route?.id ?? null, state = playbackState.get(channel)?.kind;
   const critical = !!shielded || !!returningChannel || !!route && (!route.playing || route.recovering || route.stagnant || route.qualitySwitch || route.qualityRestoring || route.backgroundPass || route.backgroundHeld) || state === 'native-continuity';
   const healthy = v => !critical && state === 'clean' && (!route || route.channel === channel && route.playbackConfirmed) && v?.isConnected && !v.paused && !v.seeking && !v.ended && v.readyState >= 3;
   const stable = healthy(videoCache);
-  if (!force && !critical && channel === videoCacheChannel && id === videoCacheRouteId && now >= videoCacheAt && now < videoCacheUntil && (stable || now - videoCacheAt < 1000) && videoCache?.isConnected) {
+  if (!force && !critical && channel === videoCacheChannel && id === videoCacheRouteId && now >= videoCacheAt && now < videoCacheUntil && (stable || now - videoCacheAt < 1000) && nativeVideoCandidate(videoCache)) {
     if (stable && now - videoCacheLayoutAt >= 0 && now - videoCacheLayoutAt < 1000) {
       performanceTotals.videoCacheHits++;
       performanceTotals.videoLayoutChecksAvoided++;
@@ -56,16 +105,14 @@ function mainVideo(force = false, channel = currentChannel()) {
     }
   }
   performanceTotals.videoScans++;
-  let best = null, area = 0;
+  const candidates = [];
   for (const v of document.querySelectorAll('video')) {
-    if (!v.isConnected) continue;
+    if (!nativeVideoCandidate(v)) continue;
     if (v.webkitPresentationMode === 'picture-in-picture') return v;
     const width = v.clientWidth, height = v.clientHeight;
-    if (width > 0 && height > 0 && width * height > area) {
-      area = width * height;
-      best = v;
-    }
+    if (width > 0 && height > 0) candidates.push({video: v, area: width * height, container: playerContainer(v)});
   }
+  const best = selectPrimaryVideo(candidates, channel, id, now);
   videoCache = best;
   videoCacheChannel = channel;
   videoCacheRouteId = id;

@@ -59,7 +59,7 @@
   }
 
   function noteRetry(root, type, clean, kind, checked) {
-    if (!root || ![...types, 'native-variants'].includes(type)) return;
+    if (!root || ![...types, ...secondaryTypes, 'native-variants'].includes(type)) return;
     const state = retryState(root), old = state.streak.get(type) || 0;
     const prev = state.last.get(type), now = Date.now();
     const overlap = prev && now - prev.at < 1000 && kind !== 'route-loss';
@@ -102,6 +102,15 @@
       totalRounds: history.length,
       score: Math.round(sourceScore(root, type) * 100)
     });
+  }
+
+  // Limit additional requests across every session sharing the same channel root.
+  function nextSecondarySource(root, now) {
+    if (now - (root.secondaryProbeAt ?? -Infinity) < 12000) return null;
+    root.secondaryProbeAt = now;
+    const index = root.secondaryCursor ?? 0;
+    root.secondaryCursor = (index + 1) % secondaryTypes.length;
+    return secondaryTypes[index];
   }
 
   function warm(root, force = false) {

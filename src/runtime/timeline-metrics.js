@@ -30,6 +30,7 @@
           } catch {}
         }
         const metrics = {
+          liveSequence: info.liveSequence,
           firstPdt: round(start),
           lastPdt: round(end),
           windowSeconds: round(info.segments.reduce((n, x) => n + x.duration, 0)),
@@ -59,6 +60,8 @@
       return{
         ...endpointInfo(url),
         ...cached.metrics,
+        nativeLiveSequence: originalInfo?.liveSequence,
+        liveSequenceDelta: Number.isSafeInteger(info.liveSequence) && Number.isSafeInteger(originalInfo?.liveSequence) ? info.liveSequence - originalInfo.liveSequence : undefined,
         edgeLagSeconds: round((nativeEnd - cached.end) / 1000),
         playlistAgeSeconds: round((Date.now() - cached.end) / 1000)
       };

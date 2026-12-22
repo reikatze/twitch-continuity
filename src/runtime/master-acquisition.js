@@ -1,3 +1,16 @@
+  // Each fresh backup master gets its own session identifier when the native request uses one.
+  // Never mutate the native URL or include this identifier in diagnostics.
+  function separatePlaybackSession(url) {
+    if (!url.searchParams.has('play_session_id')) return;
+    const bytes = new Uint8Array(16);
+    try {
+      scope.crypto.getRandomValues(bytes);
+    } catch {
+      for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+    }
+    url.searchParams.set('play_session_id', Array.from(bytes, b => b.toString(16).padStart(2, '0')).join(''));
+  }
+
   async function getMaster(root, type, signal = null) {
     const recovery = !!signal;
     const query = 'query PlaybackAccessToken($login:String!,$playerType:String!,$platform:String!){streamPlaybackAccessToken(channelName:$login,params:{platform:$platform,playerBackend:"mediaplayer",playerType:$playerType}){value signature}}';
@@ -61,6 +74,7 @@
     u.searchParams.set('sig', token.signature);
     u.searchParams.set('player_type', type);
     u.searchParams.delete('parent_domains');
+    separatePlaybackSession(u);
     u.searchParams.set('p', String(Math.floor(Math.random() * 1e6)));
     try {
       const raw = await timed(u.href, {}, {

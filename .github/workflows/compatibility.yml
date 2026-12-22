@@ -1,0 +1,34 @@
+name: Check playback compatibility
+
+on:
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: 'Public channel login (must be live)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: playback-compatibility
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Check public endpoint shapes
+        env:
+          TC_CHANNEL: ${{ inputs.channel }}
+        run: node tools/compatibility-check.cjs

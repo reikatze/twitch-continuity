@@ -1,6 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict'),http=require('node:http'),path=require('node:path');
 const {chromium,firefox}=require('playwright');
+const {testMultiVideo}=require('./multi-video.cjs');
 const script=path.resolve('twitch-continuity.user.js');
 async function run(name,engine,url){
  const options={headless:true};
@@ -68,6 +69,7 @@ async function run(name,engine,url){
   assert(!(await panel.textContent()).includes('Export failed'));
   assert.deepEqual(errors,[],'Uncaught browser JavaScript errors on local fixture');
   console.log('PASS: '+name+' initialization, overlay minimize/move/resize/reset/toggle, first-use hint, option persistence and reset');
+  await testMultiVideo(context,url,name);
  }finally{await browser.close();}
 }
 (async()=>{

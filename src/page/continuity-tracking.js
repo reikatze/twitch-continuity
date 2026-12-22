@@ -145,7 +145,7 @@ function createContinuityTracker(clock = () => Date.now(), limit = 100) {
       b.continuityFound += Number(data.continuityFound) || 0;
       b.otherRejections += Number(data.failures) || 0;
     }
-    const source = ['embed', 'popout', 'autoplay', 'picture-by-picture', 'native-variants'].includes(data.type) ? data.type : 'unknown';
+    const source = ['embed', 'popout', 'autoplay', 'picture-by-picture', 'mobile_web', 'frontpage', 'site', 'native-variants'].includes(data.type) ? data.type : 'unknown';
     if (name === 'source-retry') {
       const item = b.sourceResults[source] ??= {
         fullRounds: 0,

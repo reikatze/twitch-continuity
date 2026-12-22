@@ -490,7 +490,7 @@ function install(scope, report, minFallbackHeight = 144, askMain = null, strict 
         hostAliases.set(host, 'host-' + (++hostCounter));
         if (hostAliases.size > 128) hostAliases.delete(hostAliases.keys().next().value);
       }
-      const group = host === 'gql.twitch.tv' ? 'gql' : host.startsWith('usher.') ? 'usher' : host.startsWith('video-weaver') ? 'video-weaver' : host.startsWith('video') ? 'video' : host.endsWith('ttvnw.net') ? 'ttvnw' : 'twitch';
+      const group = host === 'gql.twitch.tv' ? 'gql' : host.startsWith('usher.') ? 'usher' : host.startsWith('video-weaver') ? 'video-weaver' : host.startsWith('video') ? 'video' : (host === 'ttvnw.net' || host.endsWith('.ttvnw.net')) ? 'ttvnw' : 'twitch';
       return{endpoint: endpointAliases.get(k), cdnHost: hostAliases.get(host), cdnGroup: group};
     } catch {
       return{};

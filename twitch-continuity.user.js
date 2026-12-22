@@ -2,7 +2,7 @@
 // @name            Twitch Continuity
 // @namespace       local.twitch.continuity
 // @description     Improves Twitch live playback continuity with verified backup selection, adaptive quality recovery, and local diagnostics.
-// @version         1.0.4
+// @version         1.1.0
 // @author          reikatze
 // @homepageURL     https://github.com/reikatze/twitch-continuity
 // @supportURL      https://github.com/reikatze/twitch-continuity/discussions
@@ -5156,7 +5156,7 @@ function debug(event, data = {}, source = 'page', dedupMs = 0) {
     }
   } catch {}
 }
-debug('session-start', {kind: '1.0.4', result: 'Edge ' + (navigator.userAgent.match(/Edg\/([\d.]+)/)?.[1] || 'not detected')});
+debug('session-start', {kind: '1.1.0', result: 'Edge ' + (navigator.userAgent.match(/Edg\/([\d.]+)/)?.[1] || 'not detected')});
 const report = (event, origin = 'page', at) => {
   if (event?.performanceCounters === true) {
     receivePerformance(event);
@@ -9255,7 +9255,7 @@ async function exportDebugLog() {
     }
     const payload = {
       script: 'Twitch Continuity Original',
-      version: '1.0.4',
+      version: '1.1.0',
       loggingMode,
       configurableOptions: {...configurableOptions.active, loggingMode},
       exportedAt: new Date().toISOString(),
@@ -9705,7 +9705,7 @@ function renderOverlay(v, channel, now, context = playbackContext(v)) {
   const started = performance.now();
   try {
     performanceTotals.overlayRenders++;
-    overlayText(panelText, `Twitch Continuity v1.0.4\nLog: ${debugLog.size()} events · ~${(debugLog.retainedBytes()/1000).toFixed(1)} KB${typeof diagnosticPauseGate!=='undefined'&&diagnosticPauseGate.paused?' · Paused with stream':''}${logNotice?' · '+logNotice:''}`);
+    overlayText(panelText, `Twitch Continuity v1.1.0\nLog: ${debugLog.size()} events · ~${(debugLog.retainedBytes()/1000).toFixed(1)} KB${typeof diagnosticPauseGate!=='undefined'&&diagnosticPauseGate.paused?' · Paused with stream':''}${logNotice?' · '+logNotice:''}`);
     if (overlayPreference.minimized) return;
     const state = playbackState.get(channel)?.kind, backgroundSummary = typeof backgroundGate !== 'undefined' ? backgroundGate.snapshot() : null;
     const compactStatus = shielded ? (context.pip ? 'Muted only (PiP)' : 'Hidden / muted') : routeState.current?.backgroundPass && typeof quietTailGate !== 'undefined' && quietTailGate.activeFor(routeState.current) ? 'Clean tail playing' : typeof bufferTracker !== 'undefined' && bufferTracker.active(v, channel) ? 'Buffering' : routeState.current?.channel === channel && routeState.current.stagnant ? 'Playlist stagnant' : state === 'backup' ? (routeRenderWatchdog.hasConfirmed(routeState.current) ? 'Clean backup' : 'Backup verified') : state === 'clean' ? 'Native live' : state === 'native-continuity' ? 'Checking backups' : 'Waiting for stream';

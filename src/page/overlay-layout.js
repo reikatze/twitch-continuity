@@ -6,15 +6,24 @@ function createOverlayPreference(storage) {
     size: pair(v?.size, 'width', 'height', 1),
     minimized: v?.minimized === true
   });
-  let value = {visible: true, hint: true, ...layout(null)};
+  const defaults = Object.freeze({color: '#18181b', opacity: 76});
+  const appearance = v => ({
+    color: typeof v?.color === 'string' && /^#[0-9a-f]{6}$/i.test(v.color) ? v.color.toLowerCase() : defaults.color,
+    opacity: Number.isFinite(v?.opacity) && v.opacity >= 0 && v.opacity <= 100 ? Math.round(v.opacity) : defaults.opacity
+  });
+  let value = {visible: true, hint: true, ...layout(null), appearance: appearance(null)};
   try {
     const saved = JSON.parse(storage?.getItem(key) || 'null');
-    if (saved && typeof saved.visible === 'boolean' && typeof saved.hint === 'boolean') value = {visible: saved.visible, hint: saved.hint, ...layout(saved)};
+    if (saved && typeof saved.visible === 'boolean' && typeof saved.hint === 'boolean') value = {visible: saved.visible, hint: saved.hint, ...layout(saved), appearance: appearance(saved.appearance)};
   } catch {}
   function save() {
     try {
-      storage?.setItem(key, JSON.stringify(value));
-    } catch {}
+      if (!storage || typeof storage.setItem !== 'function') return false;
+      storage.setItem(key, JSON.stringify(value));
+      return true;
+    } catch {
+      return false;
+    }
   }
   return{
     get visible() {
@@ -28,6 +37,17 @@ function createOverlayPreference(storage) {
     },
     get layout() {
       return layout(value);
+    },
+    get appearance() {
+      return appearance(value.appearance);
+    },
+    setAppearance(next) {
+      value = {...value, appearance: appearance({...value.appearance, ...next})};
+      return save();
+    },
+    resetAppearance() {
+      value = {...value, appearance: appearance(null)};
+      return save();
     },
     setVisible(visible) {
       value = {...value, visible: !!visible, hint: value.hint && !!visible};
@@ -49,7 +69,7 @@ try {
 } catch {}
 const overlayPreference = createOverlayPreference(overlayStorage);
 
-function createOverlayLayout(node, body, grip, footer, minButton, resetButton, leftGrip, rightGrip, preference, expanded, refresh) {
+function createOverlayLayout(node, body, grip, minButton, resetButton, leftGrip, rightGrip, preference, expanded, refresh) {
   const margin = 8, clamp = (n, min, max) => Math.max(min, Math.min(max, n));
   const view = () => ({
     width: Math.max(1, window.innerWidth || document.documentElement.clientWidth || 1280),
@@ -88,7 +108,7 @@ function createOverlayLayout(node, body, grip, footer, minButton, resetButton, l
   function apply() {
     const layout = preference.layout, v = view(), size = sizeFor(layout, v);
     body.style.display = layout.minimized ? 'none' : 'block';
-    footer.style.display = layout.minimized ? 'none' : 'flex';
+    leftGrip.style.display = rightGrip.style.display = layout.minimized ? 'none' : 'inline-flex';
     minButton.textContent = layout.minimized ? '+' : '−';
     minButton.title = layout.minimized ? 'Restore overlay' : 'Minimize overlay';
     minButton.setAttribute('aria-label', minButton.title);

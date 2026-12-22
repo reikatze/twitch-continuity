@@ -38,7 +38,7 @@ Twitch Continuity works alongside Twitch's existing player rather than replacing
 | **Quality awareness** | Preserves a usable rendition catalog where supported, allowing Twitch's player to manage quality. |
 | **Context-aware playback** | Supports foreground and background playback, with and without Picture-in-Picture (PiP). Configurable quiet fallback reduces disruption when a suitable alternative is unavailable. |
 | **Conservative request handling** | Uses bounded searches and adaptive request protection to reduce redundant requests after access denials or rate limits. |
-| **Customizable diagnostics** | Movable, resizable, minimizable overlay; local, RAM-only event recording; adjustable logging detail; JSON export. |
+| **Customizable diagnostics** | Movable, resizable, minimizable overlay with configurable background color and opacity; local, RAM-only event recording; adjustable logging detail; JSON export. |
 
 The script uses the native Twitch player and does not require a separate playback service.
 
@@ -93,12 +93,13 @@ The overlay is visible by default and remembers your visibility preference. On f
 | Restore audio manually | <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>U</kbd> |
 | Export the diagnostic log | <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>L</kbd> or **Export** |
 | Mark a playback issue in the log | **Mark issue** |
+| Clear the retained event log | **Clear event log** (next to **Mark issue**) |
 | Move the overlay | Drag the header |
-| Resize the overlay | Drag either bottom corner |
+| Resize the overlay | Drag either resize handle alongside the project URL |
 | Minimize or expand the overlay | Header minimize/expand button |
-| Restore overlay size and position | Header **Reset** button |
+| Restore overlay size and position | Header **Reset Overlay** button |
 
-Hiding or minimizing the overlay does not disable the continuity engine. Overlay layout and visibility are remembered where browser site storage is available.
+Hiding or minimizing the overlay does not disable the continuity engine. Overlay layout, visibility, background color, and opacity are remembered where browser site storage is available.
 
 ### What the overlay shows
 
@@ -111,11 +112,11 @@ The overlay contains six independently collapsible sections:
 | **Codec information** | Source codec, available backup codec catalog, and token metadata counters. |
 | **Search priority** | Preferred and rotating backup sources, search order, and recent verification results. |
 | **Performance counters** | Estimated script processing time, observed network usage, request counts, and efficiency counters. |
-| **Configurable options** | Playback preferences, logging detail, settings reset, and event-log clearing. |
+| **Configurable options** | Playback preferences, logging detail, and overlay appearance. |
 
 ## Configurable options
 
-Expand **Configurable options** in the overlay to change settings using dropdown menus. The defaults are the recommended starting point.
+Expand **Configurable options** in the overlay to change playback, logging, and appearance settings. The defaults are the recommended starting point.
 
 > [!IMPORTANT]
 > Keep **Strict marked segments** disabled for ordinary playback. This experimental mode can cause buffering, stalls, or skipped playback.
@@ -130,13 +131,16 @@ Expand **Configurable options** in the overlay to change settings using dropdown
 | Automatic recovery | On | On / Off | Enables automatic recovery actions for eligible playback problems, including stalled playback, startup issues, and certain stagnant routes. |
 | Adaptive request protection | On | On / Off | Applies scoped cooldowns to script-generated requests after rate limits or authorization/access denials. Respects available retry timing and reduces repeated requests. It may delay backup searches while a cooldown is active. |
 | Logging detail | Adaptive | Minimal, Adaptive, Verbose | Controls the amount of playback diagnostic information retained. See the logging modes below. |
+| Background color | `#18181b` | Color picker | Sets the overlay background; text colors adapt to the selected color. |
+| Background opacity | 76% | 0–100% | Changes only the background transparency, not the text or interactive controls. |
 
 ### Applying settings
 
 - Playback option changes are saved locally but take effect after reloading the Twitch page. Use **Apply & reload**.
-- **Logging detail** takes effect immediately without requiring a reload.
-- **Reset options to defaults** restores all configurable options to their default values. Reload to apply any changed playback settings.
-- The **Reset** button in the overlay header restores size and position only; it does not reset playback options.
+- **Logging detail**, **Background color**, and **Background opacity** take effect immediately without requiring a reload. Appearance is previewed while adjusting the controls and saved locally on change.
+- **Reset playback & logging** restores playback and logging defaults. Reload to apply any changed playback settings.
+- **Reset appearance** restores the original background color and 76% opacity without changing playback options or the overlay layout.
+- **Reset Overlay** restores the default size and position and expands the overlay; it does not reset playback options or appearance.
 
 Request rejection diagnostics remain enabled in every logging mode, even when adaptive request protection is disabled. Repeated identical diagnostic events may be summarized or deduplicated.
 

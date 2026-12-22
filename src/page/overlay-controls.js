@@ -17,8 +17,6 @@ function togglePanel() {
     top: '80px',
     right: '16px',
     zIndex: '2147483647',
-    background: 'rgba(24,24,27,0.76)',
-    color: '#efeff1',
     padding: '11px 10px',
     border: '1px solid #9147ff',
     borderRadius: '8px',
@@ -36,6 +34,24 @@ function togglePanel() {
     boxShadow: '0 3px 12px rgba(0,0,0,0.18)'
   });
   panel.setAttribute('aria-label', 'Twitch Continuity diagnostics');
+  const overlayNode = panel;
+  function applyAppearance({color, opacity}) {
+    const rgb = [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16));
+    const linear = rgb.map(value => {
+      const c = value / 255;
+      return c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4;
+    });
+    const luminance = linear[0] * .2126 + linear[1] * .7152 + linear[2] * .0722;
+    const light = luminance >= .18, midTone = luminance >= .10 && luminance <= .32;
+    const foreground = midTone ? (light ? '#000000' : '#ffffff') : light ? '#111114' : '#efeff1';
+    const style = overlayNode.style;
+    style.backgroundColor = 'rgba(' + rgb.join(',') + ',' + opacity / 100 + ')';
+    style.color = foreground;
+    style.setProperty('--tc-overlay-muted', midTone ? foreground : light ? '#292631' : '#d0cbd6');
+    style.setProperty('--tc-overlay-divider', light ? 'rgba(17,17,20,.26)' : 'rgba(239,239,241,.24)');
+    style.setProperty('--tc-overlay-link', midTone ? foreground : light ? '#382162' : '#d9c2ff');
+    style.setProperty('--tc-overlay-grip', midTone ? foreground : light ? '#382162' : '#c6aedf');
+  }
   function makeText(margin) {
     const pre = document.createElement('pre');
     Object.assign(pre.style, {
@@ -52,6 +68,7 @@ function togglePanel() {
   Object.assign(header.style, {
     display: 'flex',
     alignItems: 'flex-start',
+    flexWrap: 'wrap',
     gap: '5px',
     flex: '0 0 auto',
     minWidth: '0'
@@ -62,7 +79,7 @@ function togglePanel() {
   panelText.title = 'Drag to move overlay, or use arrow keys';
   panelText.setAttribute('aria-label', 'Twitch Continuity diagnostics; drag to move or use arrow keys');
   Object.assign(panelText.style, {
-    flex: '1 1 auto',
+    flex: '1 1 170px',
     minWidth: '0',
     cursor: 'grab',
     touchAction: 'none',
@@ -73,7 +90,7 @@ function togglePanel() {
   if (overlayPreference.hint) {
     const hint = makeText('6px 0 0');
     hint.textContent = 'ALT + SHIFT + B — hide overlay';
-    hint.style.color = '#d0cbd6';
+    hint.style.color = 'var(--tc-overlay-muted)';
     body.append(hint);
   }
   const actions = document.createElement('div');
@@ -94,28 +111,39 @@ function togglePanel() {
     if (fn) b.addEventListener('click', fn);
     return b;
   }
-  const resetButton = logButton('Reset'), minButton = logButton('−');
+  const resetButton = logButton('Reset Overlay'), minButton = logButton('−');
   resetButton.title = 'Restore default overlay size and position';
   resetButton.setAttribute('aria-label', resetButton.title);
   minButton.setAttribute('aria-controls', body.id);
-  for (const b of[resetButton, minButton]) Object.assign(b.style, {flex: '0 0 auto', padding: '3px 5px', minWidth: '23px', lineHeight: '1.15'});
-  header.append(resetButton, minButton);
+  for (const b of[resetButton, minButton]) Object.assign(b.style, {
+    flex: '0 0 auto', display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+    padding: '3px 5px', minHeight: '24px', boxSizing: 'border-box', lineHeight: '1', textAlign: 'center'
+  });
+  Object.assign(minButton.style, {width: '24px', height: '24px', padding: '0', fontSize: '14px'});
+  const headerActions = document.createElement('div');
+  Object.assign(headerActions.style, {display: 'flex', gap: '5px', flex: '0 0 auto', marginLeft: 'auto'});
+  headerActions.append(resetButton, minButton);
+  header.append(headerActions);
   actions.append(logButton('Export', exportDebugLog), logButton('Mark issue', () => {
     debug('user-marked-issue', videoSnapshot(mainVideo(), currentChannel()));
     logNotice = 'Issue marked';
+    refreshOverlayNow();
+  }), logButton('Clear event log', () => {
+    debugLog.clear();
+    logNotice = 'Event log cleared (summaries retained)';
     refreshOverlayNow();
   }));
   body.append(actions);
   function makeSection(id, title) {
     const details = document.createElement('details');
     details.open = overlayOpen.get(id) === true;
-    Object.assign(details.style, {marginTop: '7px', borderTop: '1px solid rgba(239,239,241,0.24)', paddingTop: '6px'});
+    Object.assign(details.style, {marginTop: '7px', borderTop: '1px solid var(--tc-overlay-divider)', paddingTop: '6px'});
     const summary = document.createElement('summary'),
       label = document.createElement('span'),
       suffix = document.createElement('span');
     label.textContent = title;
     Object.assign(summary.style, {cursor: 'pointer', userSelect: 'none', fontWeight: 'bold', lineHeight: '1.4'});
-    Object.assign(suffix.style, {fontWeight: 'normal', color: '#d0cbd6', fontSize: '11px'});
+    Object.assign(suffix.style, {fontWeight: 'normal', color: 'var(--tc-overlay-muted)', fontSize: '11px'});
     summary.append(label, suffix);
     const sectionBody = makeText('6px 0 0');
     details.append(summary, sectionBody);
@@ -160,7 +188,7 @@ function togglePanel() {
   const reloadButton = logButton('Apply & reload', () => {
     if (configurableOptions.pending) window.location.reload();
   });
-  const resetOptions = logButton('Reset options to defaults', () => {
+  const resetOptions = logButton('Reset playback & logging', () => {
     if (!configurableOptions.reset()) {
       syncOptions('Could not save defaults. Check site storage permissions.');
       return;
@@ -179,14 +207,20 @@ function togglePanel() {
   }
   function syncOptions(message = '') {
     const saved = configurableOptions.saved;
-    for (const[name, select]of configSelects) select.value = String(name === 'loggingMode' ? loggingMode : saved[name]);
+    for (const[name, {select, caption, labelText, entries}]of configSelects) {
+      select.value = String(name === 'loggingMode' ? loggingMode : saved[name]);
+      const active = configurableOptions.active[name];
+      const pending = name !== 'loggingMode' && saved[name] !== active;
+      const activeLabel = entries.find(([value]) => value === active)?.[1]?.replace(' (default)', '');
+      caption.textContent = labelText + (pending ? ' (active: ' + activeLabel + ')' : '') + ':';
+    }
     reloadButton.disabled = !configurableOptions.pending;
     reloadButton.style.opacity = reloadButton.disabled ? '.55' : '1';
     configNotice.textContent = [message, configurableOptions.pending ? 'Playback changes saved. Reload Twitch to apply.' : 'No playback changes pending.'].filter(Boolean).join(' ');
   }
-  function optionDropdown(name, labelText, entries) {
-    const label = document.createElement('label');
-    label.textContent = labelText + ': ';
+  function optionRow(labelText) {
+    const label = document.createElement('label'), caption = document.createElement('span');
+    caption.textContent = labelText + ':';
     Object.assign(label.style, {
       display: 'flex',
       flexWrap: 'wrap',
@@ -195,6 +229,12 @@ function togglePanel() {
       gap: '4px',
       marginTop: '6px'
     });
+    label.append(caption);
+    options.append(label);
+    return{label, caption};
+  }
+  function optionDropdown(name, labelText, entries) {
+    const {label, caption} = optionRow(labelText);
     const select = document.createElement('select');
     Object.assign(select.style, {
       background: '#25232c',
@@ -221,9 +261,8 @@ function togglePanel() {
       if (name === 'loggingMode') changeLogging(item[0]);
       syncOptions(saved ? '' : name === 'loggingMode' ? 'Logging changed for this page only; storage unavailable.' : 'Could not save setting. Check site storage permissions.');
     });
-    configSelects.set(name, select);
+    configSelects.set(name, {select, caption, labelText, entries});
     label.append(select);
-    options.append(label);
   }
   const toggleEntries = name => [[true, configurableOptions.defaults[name] ? 'On (default)' : 'On'], [false, configurableOptions.defaults[name] ? 'Off' : 'Off (default)']];
   optionDropdown('minFallbackHeight', 'Minimum fallback resolution', [[0, 'Original quality only'], [144, '144p (default)'], [160, '160p'], [360, '360p'], [480, '480p'], [720, '720p']]);
@@ -239,20 +278,72 @@ function togglePanel() {
   optionActions.append(reloadButton, resetOptions);
   options.append(optionActions, configNotice);
   syncOptions();
-  const clear = logButton('Clear event log', () => {
-    debugLog.clear();
-    logNotice = 'Event log cleared (summaries retained)';
-    refreshOverlayNow();
+  const appearanceHeading = document.createElement('div');
+  appearanceHeading.textContent = 'Overlay appearance';
+  Object.assign(appearanceHeading.style, {fontWeight: 'bold', marginTop: '10px'});
+  options.append(appearanceHeading);
+  const colorInput = document.createElement('input');
+  colorInput.type = 'color';
+  Object.assign(colorInput.style, {
+    width: '42px', height: '24px', padding: '2px', boxSizing: 'border-box', cursor: 'pointer',
+    background: '#25232c', border: '1px solid #777', borderRadius: '4px'
   });
-  clear.style.marginTop = '6px';
-  options.append(clear);
+  optionRow('Background color').label.append(colorInput);
+  const opacityInput = document.createElement('input'), opacityValue = document.createElement('span');
+  opacityInput.type = 'range';
+  opacityInput.min = '0';
+  opacityInput.max = '100';
+  opacityInput.step = '1';
+  Object.assign(opacityInput.style, {width: '115px', minWidth: '40px', maxWidth: '100%', margin: '0', accentColor: '#9147ff', cursor: 'pointer'});
+  Object.assign(opacityValue.style, {minWidth: '4ch', textAlign: 'right', fontVariantNumeric: 'tabular-nums'});
+  opacityValue.setAttribute('aria-hidden', 'true');
+  const opacityControls = document.createElement('span');
+  Object.assign(opacityControls.style, {display: 'inline-flex', alignItems: 'center', gap: '5px', maxWidth: '100%'});
+  opacityControls.append(opacityInput, opacityValue);
+  optionRow('Background opacity').label.append(opacityControls);
+  const appearanceNotice = makeText('4px 0 0');
+  appearanceNotice.setAttribute('role', 'status');
+  function displayOpacity() {
+    opacityValue.textContent = opacityInput.value + '%';
+    opacityInput.setAttribute('aria-valuetext', opacityValue.textContent);
+  }
+  function syncAppearance() {
+    const appearance = overlayPreference.appearance;
+    colorInput.value = appearance.color;
+    opacityInput.value = String(appearance.opacity);
+    displayOpacity();
+    applyAppearance(appearance);
+  }
+  function previewAppearance() {
+    const appearance = {color: colorInput.value, opacity: Number(opacityInput.value)};
+    displayOpacity();
+    applyAppearance(appearance);
+    return appearance;
+  }
+  function commitAppearance() {
+    const saved = overlayPreference.setAppearance(previewAppearance());
+    appearanceNotice.textContent = saved ? '' : 'Appearance changed for this page only; site storage unavailable.';
+  }
+  for (const input of[colorInput, opacityInput]) {
+    input.addEventListener('input', previewAppearance);
+    input.addEventListener('change', commitAppearance);
+  }
+  const resetAppearanceButton = logButton('Reset appearance', () => {
+    const saved = overlayPreference.resetAppearance();
+    syncAppearance();
+    appearanceNotice.textContent = saved ? 'Appearance defaults restored.' : 'Appearance reset for this page only; site storage unavailable.';
+  });
+  resetAppearanceButton.style.marginTop = '6px';
+  options.append(resetAppearanceButton, appearanceNotice);
+  syncAppearance();
   const footer = document.createElement('div');
   Object.assign(footer.style, {
     display: 'flex',
-    justifyContent: 'space-between',
-    alignItems: 'center',
+    alignItems: 'flex-end',
+    gap: '4px',
+    minWidth: '0',
     flex: '0 0 auto',
-    marginTop: '3px'
+    marginTop: '4px'
   });
   function resizeGrip(label, title, cursor) {
     const b = logButton(label);
@@ -262,18 +353,22 @@ function togglePanel() {
       background: 'transparent',
       border: '0',
       padding: '0 2px',
-      color: '#c6aedf',
+      color: 'var(--tc-overlay-grip)',
       cursor,
       touchAction: 'none',
       userSelect: 'none',
+      display: 'inline-flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      flex: '0 0 20px',
+      boxSizing: 'border-box',
       lineHeight: '1',
-      minWidth: '20px',
+      width: '20px',
       height: '15px'
     });
     return b;
   }
   const leftGrip = resizeGrip('◣', 'Resize overlay from bottom left', 'nesw-resize'), rightGrip = resizeGrip('◢', 'Resize overlay from bottom right', 'nwse-resize');
-  footer.append(leftGrip, rightGrip);
   const projectLink = document.createElement('a');
   projectLink.href = 'https://github.com/reikatze/twitch-continuity';
   projectLink.textContent = projectLink.href;
@@ -281,18 +376,19 @@ function togglePanel() {
   projectLink.rel = 'noopener noreferrer';
   Object.assign(projectLink.style, {
     display: 'block',
-    flex: '0 0 auto',
-    marginTop: '4px',
-    color: '#d9c2ff',
+    flex: '1 1 0',
+    minWidth: '0',
+    color: 'var(--tc-overlay-link)',
     font: '11px/1.3 system-ui, sans-serif',
     textAlign: 'center',
     textDecoration: 'underline',
     whiteSpace: 'normal',
     overflowWrap: 'anywhere'
   });
-  panel.append(footer, projectLink);
+  footer.append(leftGrip, projectLink, rightGrip);
+  panel.append(footer);
   document.documentElement.append(panel);
-  panelLayout = createOverlayLayout(panel, body, panelText, footer, minButton, resetButton, leftGrip, rightGrip, overlayPreference, () => [...overlaySections.values()].some(e => e.details.open), refreshOverlayNow);
+  panelLayout = createOverlayLayout(panel, body, panelText, minButton, resetButton, leftGrip, rightGrip, overlayPreference, () => [...overlaySections.values()].some(e => e.details.open), refreshOverlayNow);
   overlayWidth();
   refreshOverlayNow();
   overlayWidth();

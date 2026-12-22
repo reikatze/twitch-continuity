@@ -14,8 +14,8 @@ concurrency:
 
 jobs:
   validate:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
     outputs:
       sha256: ${{ steps.digest.outputs.sha256 }}
     steps:
@@ -32,8 +32,6 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
       - uses: ./.github/actions/setup-node
-        with:
-          cache-browser: 'true'
       - name: Compile and minify userscript
         run: |
           node tools/build-userscript.cjs
@@ -43,9 +41,6 @@ jobs:
         run: node tests/ci/checks.cjs
       - name: Run all synthetic regressions and source build tests
         run: node --test --test-concurrency=1 tests/ci/test-*.cjs
-      - uses: ./.github/actions/setup-browser
-      - name: Run both browser smoke tests on the generated userscript
-        run: node tests/ci/browser/smoke.cjs
       - name: Record exact validated bytes
         id: digest
         run: |

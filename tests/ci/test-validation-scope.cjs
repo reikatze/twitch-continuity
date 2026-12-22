@@ -56,8 +56,8 @@ test('documentation-only PRs skip runtime tests and manual or push runs do not',
   assert.equal(scope(repo, base, 'push'), 'true');
 });
 
-test('source, workflow, lockfile and non-documentation changes run every test', async t => {
-  for (const file of ['src/runtime.js', '.github/workflows/ci.yml', 'tests/ci/browser/package-lock.json', 'docs/example.js', 'twitch-continuity.user.js']) {
+test('source, workflow, composite action and non-documentation changes run every test', async t => {
+  for (const file of ['src/runtime.js', '.github/workflows/ci.yml', '.github/actions/setup-node/action.yml', 'docs/example.js', 'twitch-continuity.user.js']) {
     await t.test(file, sub => {
       const {repo, base} = fixture(sub, ({put}) => {
         put('README.md', 'Updated documentation\n');

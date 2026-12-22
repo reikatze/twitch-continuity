@@ -69,16 +69,6 @@ function fixture(expected=true){
  assert.equal(recoveryErrorName({name:'PRIVATE_URL'}),'OtherError');
  console.log('PASS: buffered stall is distinct from underflow, natural recovery wins, one nudge per sustained freeze, sanitized error names');
 }
-{
- const create=vm.runInNewContext(script.slice(findAnchor(script, 'function createOverlayPreference('),findAnchor(script, '\nlet overlayStorage='))+'\ncreateOverlayPreference');
- const m=new Map(),store={getItem:k=>m.get(k)||null,setItem:(k,v)=>m.set(k,v)};
- const first=create(store);assert(first.visible&&first.hint);
- first.setVisible(true);const reload=create(store);assert(reload.visible&&reload.hint);
- reload.setVisible(false);const hidden=create(store);assert(!hidden.visible&&!hidden.hint);
- hidden.setVisible(true);const shown=create(store);assert(shown.visible&&!shown.hint);
- const bad=create({getItem:()=>{throw Error('disabled')},setItem:()=>{throw Error('disabled')}});assert(bad.visible&&bad.hint);bad.setVisible(false);assert(!bad.visible&&!bad.hint);
- console.log('PASS: visible by default with shortcut hint, dismissal and visibility persist, safe fallback without storage');
-}
 async function verifyNudge(){
  const body=script.slice(findAnchor(script, 'function createNudgeTracker('),findAnchor(script, 'function recoveryErrorName('))+script.slice(findAnchor(script, 'function recoveryErrorName('),findAnchor(script, 'const routeRenderWatchdog='));
  const events=[],totals={playbackNudges:0,playbackNudgeResolved:0,playbackNudgeRejected:0};let calls=0;

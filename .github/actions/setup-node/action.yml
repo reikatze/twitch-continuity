@@ -1,11 +1,5 @@
 name: Setup continuity Node.js
-description: Configure the shared Node.js version and optionally cache browser test dependencies.
-
-inputs:
-  cache-browser:
-    description: Enable the npm package download cache for browser tests.
-    required: false
-    default: 'false'
+description: Configure the shared Node.js version for dependency-free validation.
 
 runs:
   using: composite
@@ -14,6 +8,4 @@ runs:
       uses: actions/setup-node@v6
       with:
         node-version: '24'
-        cache: ${{ inputs.cache-browser == 'true' && 'npm' || '' }}
-        cache-dependency-path: ${{ inputs.cache-browser == 'true' && 'tests/ci/browser/package-lock.json' || '' }}
         package-manager-cache: false

@@ -310,26 +310,13 @@ node --test --test-concurrency=1 tests/ci/test-*.cjs
 
 The build also supports `--readable` to assemble readable output without replacing the published file. Edit the source sections instead of manually editing the generated userscript.
 
-<details>
-<summary>Browser smoke tests</summary>
-
-The Chromium and Firefox smoke tests run against local fixtures using a pinned Playwright version. With the browser-test lockfile present:
-
-```sh
-npm ci --prefix tests/ci/browser
-./tests/ci/browser/node_modules/.bin/playwright install --with-deps chromium firefox
-node tests/ci/browser/smoke.cjs
-```
-
-On a checkout predating the lockfile, use the Playwright version pinned in the relevant workflow. The browser tests do not need a live Twitch session.
-
-</details>
+Automated validation uses Node.js synthetic fixtures and static checks only. No npm dependencies, browser installation, or live Twitch session are needed. Browser-specific visual behavior is not covered by these tests.
 
 ### GitHub Actions
 
 | Workflow responsibility | Purpose |
 | --- | --- |
-| Routine CI | Validates the userscript distribution, runs synthetic regressions, and exercises the local Chromium and Firefox smoke fixtures. |
+| Routine CI | Validates the userscript distribution and runs synthetic regressions on a lightweight runner. |
 | **Publish userscript** | Manually triggered from the main branch. Builds and validates the candidate, verifies its exact checksum in a separate publication job, and commits only the compiled userscript when all required checks pass. |
 | **Release validation** | Validates the exact tagged or selected commit and verifies the userscript archive and checksum. |
 | **Check playback compatibility** | Manually checks endpoint and playlist shapes for a supplied live public channel; it never publishes or changes repository files. Its results do not establish verified playback. |

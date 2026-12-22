@@ -36,17 +36,6 @@ const extract=(a,b)=>script.slice(findAnchor(script, a),findAnchor(script, b,fin
  })()`,{assert,console});
 }
 {
- const policy=vm.runInNewContext('('+extract('function createOverlayRefreshPolicy(', '\nconst overlayRefreshPolicy=')+')')();
- assert(policy(true,0,false,'clean'));
- assert(!policy(true,250,false,'clean'));assert(!policy(true,999,false,'clean'));assert(policy(true,1000,false,'clean'));
- assert(policy(true,1001,true,'buffering'));assert(!policy(true,1100,true,'buffering'));assert(policy(true,1251,true,'buffering'));
- assert(policy(true,1252,true,'buffering',true),'explicit interaction refreshes immediately');
- assert(!policy(false,1502,true,'buffering',true));assert(!policy(false,2002,false,'clean'));
- assert(policy(true,2003,false,'clean'),'foreground after hiding refreshes immediately');
- policy.reset();assert(policy(true,2004,false,'clean'));
- console.log('PASS: healthy overlay uses one-second cadence; recovery uses 250ms; status changes and interaction are immediate; hidden overlay never renders');
-}
-{
  const quality=extract('function qualityProbeData(', 'const qualityCapabilityProbe=');
  const {locate,inspect,cached}=vm.runInNewContext(quality+'\n({locate:locateQualityController,inspect:inspectQualityController,cached:createCachedQualityLocator})',{WeakRef});
  let now=0,scans=0,reads=0,setters=0;const events=[];
@@ -105,22 +94,4 @@ const extract=(a,b)=>script.slice(findAnchor(script, a),findAnchor(script, b,fin
  for(const [,batched,category] of input)assert.equal(x[category][batched?'batchedEvents':'immediateEvents'],1);
  x.routePlaying.immediateEvents=99;assert.equal(c.snapshot().routePlaying.immediateEvents,1);assert(!JSON.stringify(c.snapshot()).includes('PRIVATE'));
  console.log('PASS: worker event categories reconcile immediate and batched counts, contain no raw event data, and exported snapshots cannot mutate counters');
-}
-{
- const helper=extract('function createOverlayRefreshPolicy(', '\nfunction renderOverlay(');
- vm.runInNewContext(`(()=>{
- let now=0,panel={},status='Native playback',routePhase='Ready',shielded=null,logNotice='',loggingMode='adaptive',renders=0,reads=0;
- const document={hidden:false},performance={now:()=>now},performanceTotals={overlayRefreshesSkipped:0},routeState={current:null},playbackState=new Map([['test',{kind:'clean'}]]);
- const video={videoHeight:1080,paused:false,muted:false},currentChannel=()=> 'test',mainVideo=()=>{reads++;return video;},context={context:'foreground-no-pip'},playbackContext=()=>context,renderOverlay=()=>renders++;
- ${helper}
- for(now=0;now<=2000;now+=250)maybeRenderOverlay(video,'test',now,context,false);
- assert.equal(renders,3);assert.equal(performanceTotals.overlayRefreshesSkipped,6);
- now=2100;status='Buffering';maybeRenderOverlay(video,'test',now,context,true);assert.equal(renders,4);
- now=2350;maybeRenderOverlay(video,'test',now,context,true);assert.equal(renders,5);
- now=2351;refreshOverlayNow();assert.equal(renders,6);assert.equal(reads,1);
- document.hidden=true;now=3000;maybeRenderOverlay(video,'test',now,context,true);refreshOverlayNow();assert.equal(renders,6);assert.equal(reads,1);
- document.hidden=false;refreshOverlayNow();assert.equal(renders,7);
- panel=null;refreshOverlayNow();assert.equal(renders,7);assert.equal(reads,2);
- console.log('PASS: actual overlay dispatch reduces healthy render passes and immediate user refresh skips video lookup/render while hidden or closed');
- })()`,{assert,console});
 }

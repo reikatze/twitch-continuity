@@ -535,15 +535,3 @@ test('compatibility checker uses a bounded abort signal for both fetch and respo
   }
   assert.deepEqual(delays, Array(14).fill(8000));
 });
-
-test('browser fixture instrumentation preserves the published bytes and parses as a complete userscript', () => {
-  const {instrumentCandidate} = require('./browser/multi-video.cjs');
-  const {compile} = require('../../tools/build-userscript.cjs');
-  const before = fs.readFileSync(path.join(root, 'twitch-continuity.user.js'));
-  const candidate = compile(root).output;
-  const instrumented = instrumentCandidate(root);
-  assert(instrumented.includes('__tcSmokeChooseVideo'));
-  assert(!candidate.includes('__tcSmokeChooseVideo'));
-  assert(instrumented.startsWith(candidate.slice(0, candidate.lastIndexOf('})();'))));
-  assert.deepEqual(fs.readFileSync(path.join(root, 'twitch-continuity.user.js')), before);
-});

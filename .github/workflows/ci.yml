@@ -21,8 +21,6 @@ jobs:
   validation:
     runs-on: ubuntu-slim
     timeout-minutes: 10
-    outputs:
-      run_tests: ${{ steps.scope.outputs.run_tests }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -53,21 +51,3 @@ jobs:
         if: steps.scope.outputs.run_tests != 'false'
         # Includes test-distribution.cjs, previously run separately.
         run: node --test --test-concurrency=1 tests/ci/test-*.cjs
-
-  browser-smoke:
-    needs: validation
-    # Avoid starting a standard runner for documentation-only PRs or when
-    # lightweight validation has failed.
-    if: needs.validation.outputs.run_tests != 'false'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-node
-        with:
-          cache-browser: 'true'
-      - uses: ./.github/actions/setup-browser
-      - name: Test the userscript on local fixture in both browsers
-        run: node tests/ci/browser/smoke.cjs

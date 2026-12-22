@@ -32,6 +32,14 @@ ${ui}
 assert(overlayPreference.visible&&overlayPreference.hint);
 ${startup}
 assert(panel,'default initialization must show the panel');
+function assertProjectLink(){
+ const link=panel.children.at(-1),url='https://github.com/reikatze/twitch-continuity';
+ assert.equal(link.tag,'a');assert.equal(link.href,url);assert.equal(link.textContent,url);
+ assert.equal(link.parent,panel,'project link must be outside the scrolling body and resize grips');
+ assert.equal(link.target,'_blank');assert.equal(link.rel,'noopener noreferrer');
+ assert.equal(link.style.display,'block');assert.equal(link.style.flex,'0 0 auto');
+}
+assertProjectLink();
 assert(panel.children[1].children.some(n=>n.textContent==='ALT + SHIFT + B — hide overlay'));
 assert(panelText.textContent.includes('Log: 7 events · ~12.3 KB'));
 assert(panel.style.width.includes('285px'));assert.equal(overlaySections.size,6);assert([...overlaySections.values()].every(x=>panel.children[1].children.includes(x.details)),'all sections must be attached to scroll body');
@@ -42,11 +50,11 @@ assert.equal(overlaySections.get('performance').suffix.textContent,' · ~0.15% /
 assert.equal(overlaySections.get('options').suffix.textContent,'');
 assert.equal(snapshotCalls,1);
 const bar=panel.children[0],windowBody=panel.children[1],minimize=bar.children[2];
-minimize.events.click();assert(overlayPreference.minimized);assert.equal(windowBody.style.display,'none');
+minimize.events.click();assert(overlayPreference.minimized);assert.equal(windowBody.style.display,'none');assertProjectLink();
 const beforeMinSnapshot=snapshotCalls;renderOverlay(video,channel,3000);
 assert.equal(snapshotCalls,beforeMinSnapshot,'minimized overlay must not rebuild detail sections');
 assert(panelText.textContent.includes('Log: 7 events · ~12.3 KB'));
-minimize.events.click();assert(!overlayPreference.minimized);assert.equal(windowBody.style.display,'block');
+minimize.events.click();assert(!overlayPreference.minimized);assert.equal(windowBody.style.display,'block');assertProjectLink();
 
 const open=id=>{const x=overlaySections.get(id);x.details.open=true;x.details.events.toggle();return x;};
 const close=id=>{const x=overlaySections.get(id);x.details.open=false;x.details.events.toggle();};
@@ -99,7 +107,7 @@ assert(apply.disabled);min.value='720';min.events.change();strict.value='true';s
 assert.equal(configurableOptions.saved.minFallbackHeight,720);assert.equal(configurableOptions.saved.strictSegments,true);assert.equal(configurableOptions.saved.adaptiveRequestProtection,false);assert.equal(configurableOptions.active.minFallbackHeight,144);assert.equal(configurableOptions.active.strictSegments,false);assert(!apply.disabled);
 apply.events.click();assert.equal(reloads,1);assert.equal(createConfigurableOptions(window.localStorage).active.minFallbackHeight,720);assert.equal(createConfigurableOptions(window.localStorage).active.adaptiveRequestProtection,false);
 reset.events.click();assert.equal(min.value,'144');assert.equal(strict.value,'false');assert.equal(protection.value,'true');assert.equal(selector.value,'adaptive');assert.equal(loggingMode,'adaptive');assert(apply.disabled);assert.equal(reloads,1);assert.equal(clears,1);
-close('continuity');close('options');togglePanel();assert.equal(panel,null);assert(!overlayPreference.visible&&!overlayPreference.hint);togglePanel();assert(!panel.children[1].children.some(n=>n.textContent==='ALT + SHIFT + B — hide overlay'));
+close('continuity');close('options');togglePanel();assert.equal(panel,null);assert(!overlayPreference.visible&&!overlayPreference.hint);togglePanel();assert(!panel.children[1].children.some(n=>n.textContent==='ALT + SHIFT + B — hide overlay'));assertProjectLink();
 assert(overlaySections.get('playing').details.open);assert(overlaySections.get('codecs').details.open);assert(overlaySections.get('priority').details.open);
 assert(!overlaySections.get('continuity').details.open);assert(!overlaySections.get('options').details.open);assert(catalogDetails.open);
 close('playing');close('codecs');close('priority');assert(panel.style.width.includes('285px'));

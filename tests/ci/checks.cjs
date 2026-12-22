@@ -15,7 +15,7 @@ function validate(source){
  const values=key=>tags.get(key)||[];
  const only=key=>{assert.equal(values(key).length,1,'Expected exactly one @'+key);return values(key)[0];};
  const root='https://github.com/reikatze/twitch-continuity';
- const url='https://raw.githubusercontent.com/reikatze/twitch-continuity/main/twitch-continuity.user.js';
+ const url='https://raw.githubusercontent.com/reikatze/twitch-continuity/refs/heads/main/twitch-continuity.user.js';
  for(const [key,expected] of Object.entries({name:'Twitch Continuity',namespace:'local.twitch.continuity',author:'reikatze',homepageURL:root,supportURL:root+'/discussions',license:'Custom',updateURL:url,downloadURL:url,'run-at':'document-start','inject-into':'page',sandbox:'raw',grant:'none',noframes:'',attribution:'Original project ('+root+')'})){
    assert.equal(only(key),expected,'Incorrect @'+key);
  }

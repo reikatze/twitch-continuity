@@ -18,10 +18,20 @@ async function run(name,engine,url){
   assert((await panel.textContent()).includes('Twitch Continuity v'));
   assert.equal(await panel.getByText('ALT + SHIFT + B — hide overlay',{exact:true}).count(),1);
   const body=panel.locator('#twitch-continuity-overlay-body');
+  const projectUrl='https://github.com/reikatze/twitch-continuity';
+  const projectLink=panel.getByRole('link',{name:projectUrl,exact:true});
+  await projectLink.waitFor({state:'visible'});
+  assert.equal(await projectLink.getAttribute('href'),projectUrl);
+  assert.equal(await projectLink.getAttribute('target'),'_blank');
+  assert.equal(await projectLink.getAttribute('rel'),'noopener noreferrer');
+  assert(await projectLink.evaluate(link=>link===link.parentElement.lastElementChild),'Project link must be the last overlay child');
+
   await panel.getByTitle('Minimize overlay',{exact:true}).click();
   await body.waitFor({state:'hidden'});
+  await projectLink.waitFor({state:'visible'});
   await panel.getByTitle('Restore overlay',{exact:true}).click();
   await body.waitFor({state:'visible'});
+  await projectLink.waitFor({state:'visible'});
   // Keyboard-based move and resize; VM suite also covers pointer input.
   const header=panel.locator('pre[aria-label*="drag to move"]');
   const original=await panel.boundingBox();
@@ -34,6 +44,7 @@ async function run(name,engine,url){
   assert(Math.abs((await panel.boundingBox()).width-original.width)<2,'Default size was not restored');
   await page.keyboard.press('Alt+Shift+b');await panel.waitFor({state:'detached'});
   await page.keyboard.press('Alt+Shift+b');await panel.waitFor({state:'visible'});
+  await projectLink.waitFor({state:'visible'});
   assert.equal(await panel.getByText('ALT + SHIFT + B — hide overlay',{exact:true}).count(),0,'First-use hint should not return');
   await panel.getByText('Configurable options',{exact:true}).click();
   const logging=panel.getByLabel('Logging detail:');

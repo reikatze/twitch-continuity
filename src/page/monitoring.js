@@ -1,0 +1,286 @@
+let logNotice = '', lastPagePrune = -Infinity;
+
+function prunePageState(channel, now) {
+  if (now - lastPagePrune < 30000) return;
+  lastPagePrune = now;
+  const protectChannel = key => key === channel || key === routeState.current?.channel || key === returningChannel || key === quietChannel;
+  for (const[map, timestamp]of[[recentEvents, x => x], [lastBackupAt, x => x], [playbackState, x => x.at]]) {
+    for (const[key, value]of[...map].sort((a, b) => timestamp(a[1]) - timestamp(b[1]))) {
+      const age = now - timestamp(value);
+      if (!protectChannel(key) && (age > 900000 || map.size > 64 && age > 120000)) {
+        map.delete(key);
+        performanceTotals.pageStateEvictions++;
+      }
+    }
+  }
+  for (const[key, value]of nativeReturnHold) if (value <= now) {
+    nativeReturnHold.delete(key);
+    performanceTotals.pageStateEvictions++;
+  }
+  for (const ref of routedWorkers) if (!ref.deref()) routedWorkers.delete(ref);
+  for (const[origin, ref]of workerOrigins) if (!ref.deref()) workerOrigins.delete(origin);
+}
+
+function createMonitorScheduler(tick, clock = () => performance.now(), schedule = setTimeout, cancel = clearTimeout, enqueue = fn => Promise.resolve().then(fn)) {
+  let timer = null,
+    due = Infinity,
+    delay = 250,
+    running = false,
+    woken = false,
+    lastRun = -Infinity,
+    queued = false,
+    criticalQueued = false;
+  function arm(ms) {
+    if (timer !== null) cancel(timer);
+    delay = ms;
+    due = clock() + ms;
+    timer = schedule(() => run('timer'), ms);
+  }
+  function run(source) {
+    if (timer !== null) cancel(timer);
+    timer = null;
+    due = Infinity;
+    running = true;
+    woken = false;
+    lastRun = clock();
+    let next = 250;
+    try {
+      next = tick(delay, source) === 500 ? 500 : 250;
+    } finally {
+      running = false;
+      arm(woken ? 250 : next);
+    }
+  }
+  function wake() {
+    if (running) {
+      woken = true;
+      return;
+    }
+    if (timer === null || due - clock() > 250) arm(250);
+  }
+  function signal(critical = false) {
+    if (running) {
+      if (critical) woken = true;
+      return;
+    }
+    if (!critical && !queued && clock() - lastRun < delay) return;
+    if (critical) criticalQueued = true;
+    if (queued) return;
+    queued = true;
+    enqueue(() => {
+      queued = false;
+      const urgent = criticalQueued;
+      criticalQueued = false;
+      if (running) {
+        if (urgent) woken = true;
+        return;
+      }
+      if (clock() - lastRun >= (urgent ? 250 : delay)) {
+        run('event');
+        return;
+      }
+      if (urgent) wake();
+    });
+  }
+  return{start: () => {
+    if (timer === null && !running) arm(250);
+  }, wake, signal};
+}
+
+function createStableMonitorPolicy() {
+  let since = null;
+  return(healthy, channel, video, now) => {
+    if (!healthy || !since || since.channel !== channel || since.video !== video || now < since.at) {
+      since = healthy ? {channel, video, at: now} : null;
+      return 250;
+    }
+    return now - since.at >= 3000 ? 500 : 250;
+  };
+}
+
+function createTransportTimeoutPolicy() {
+  let state = null;
+  const check = (route, v, now, lastTransport, wall, underflow) => {
+    if (!route || wall - lastTransport <= 15000 || route.playing && v?.paused && !underflow || v?.seeking || v?.ended) {
+      state = null;
+      return false;
+    }
+    const time = v?.currentTime;
+    if (!state || state.id !== route.id || state.video !== v || state.transport !== lastTransport || Number.isFinite(time) && Number.isFinite(state.time) && Math.abs(time - state.time) >= 0.04) {
+      state = {
+        id: route.id,
+        video: v,
+        time,
+        transport: lastTransport,
+        at: now,
+        lastAt: now,
+        observed: 1
+      };
+      return false;
+    }
+    if (now - state.lastAt >= 200) {
+      state.observed++;
+      state.lastAt = now;
+    }
+    return state.observed >= 3 && now - state.at >= 2000;
+  };
+  check.rebase = () => {
+    state = null;
+  };
+  return check;
+}
+const transportTimedOut = createTransportTimeoutPolicy();
+const stableMonitorDelay = createStableMonitorPolicy();
+let stallSampleCount = 0;
+
+function wakeMonitor() {
+  monitorScheduler.wake();
+  stableMonitorDelay(false, '', null, performance.now());
+}
+
+function signalMonitor(critical = false) {
+  if (critical) stableMonitorDelay(false, '', null, performance.now());
+  monitorScheduler.signal(critical);
+}
+
+function monitorTick(cadence, source = 'timer') {
+  const started = performance.now();
+  let monitorMeasured = false;
+  try {
+    performanceTotals.monitorTicks++;
+    if (source === 'event') performanceTotals.monitorEventTicks++;
+    if (cadence === 500) performanceTotals.monitorSteadyTicks++; else performanceTotals.monitorFastTicks++;
+    const channel = currentChannel(), now = performance.now(), v = mainVideo(false, channel);
+    prunePageState(channel, Date.now());
+    if (quietChannel && quietChannel !== channel) trackContinuity('channel-change', {}, channel);
+    if (typeof cooldownQueue !== 'undefined' && cooldownQueue.pending()) cooldownQueue.check();
+    if (routeState.current && routeState.current.channel !== channel) {
+      routeState.recoverySearch = null;
+      routeState.current = null;
+      publishRoute();
+      routePhase = 'Ready';
+      lastQuality = 'Waiting for verified native';
+    }
+    if (returningChannel && returningChannel !== channel) returningChannel = '';
+    if (routeState.recoverySearch && routeState.recoverySearch.channel !== channel) {
+      routeState.recoverySearch = null;
+      publishRoute();
+    }
+    const diagnosticSampleRouteId = routeState.current?.id ?? null;
+    if (typeof sampleDiagnosticPause === 'function') sampleDiagnosticPause(v, channel, now);
+    if (!routeState.current?.backgroundHeld && !routeState.current?.foregroundRecoveryAt && transportTimedOut(routeState.current, v, now, routeSince, Date.now(), bufferTracker.active(v, channel))) endRoute('Backup media timed out; returning to native', false);
+    if (returningChannel && Date.now() - routeSince > 20000) {
+      routePhase = 'Return not verified; reload channel if needed';
+      returningChannel = '';
+    }
+    const context = playbackContext(v);
+    protect(v, channel, now, context);
+    const quality = readVideoQuality(v),
+      frames = quality?.totalVideoFrames ?? null,
+      displayed = Number.isFinite(frames) ? frames - (quality.droppedVideoFrames || 0) : null,
+      mediaTime = v?.currentTime || 0;
+    const sameVideo = v === previous;
+    if (v !== previous) {
+      if (start) total += now - start;
+      previous = v;
+      lastTime = mediaTime;
+      lastFrames = frames;
+      sameSince = now;
+      start = 0;
+      stallSampleCount = 0;
+    }
+    const noTime = Math.abs(mediaTime - lastTime) < 0.02;
+    const noFrames = frames !== null && lastFrames !== null && frames === lastFrames;
+    const trackingBuffer = bufferTracker.active(v, channel);
+    const progressed = !noTime && (!context.visual || !noFrames);
+    const underflow = bufferTracker.sample(v, channel, now, trackingBuffer && bufferingEligible(v, channel), progressed, trackingBuffer ? bufferedAhead(v) : 0);
+    const active = v && (!v.paused || underflow) && !v.ended && !v.seeking;
+    if (active && noTime) {
+      stallSampleCount++;
+      if (stallSampleCount >= 3 && now - sameSince > 2500 && !start) {
+        start = sameSince;
+        stalls++;
+      }
+    } else {
+      if (start) total += now - start;
+      start = 0;
+      sameSince = now;
+      stallSampleCount = 0;
+    }
+    lastTime = mediaTime;
+    lastFrames = frames;
+    const renderRoute = routeState.current;
+    const renderStarved = renderStarvation(v, channel, now, !!(active && context.visual && !v.paused && !underflow && !shielded && v.readyState >= 3 && renderRoute?.playing), v?.currentTime, displayed, Number(renderRoute?.catalogSize > 1 ? (renderRoute.activeRenditionHeight === v?.videoHeight ? renderRoute.activeRenditionFps : undefined) : renderRoute?.nativePinned ? renderRoute.nativeFps : renderRoute?.candidateFps));
+    maybeRecover(v, channel, now, quality, noTime, context, displayed);
+    const watched = routeState.current;
+    try {
+      if (typeof renditionPlaybackTracker !== 'undefined') renditionPlaybackTracker.sample(v, watched, now, context, displayed, !!shielded);
+    } catch {}
+    routeRenderWatchdog.sample(v, channel, watched, now, {
+      ...context,
+      shield: !!shielded,
+      frames: displayed,
+      underflow,
+      safe: !returningChannel && !watched?.recovering && !watched?.backgroundPass && !watched?.foregroundRecoveryAt && (!watched?.stagnant || watched?.qualitySwitch || watched?.qualityRestoring) && !watched?.staleSwitch
+    });
+    try {
+      if (typeof backgroundGate !== 'undefined') backgroundGate.sample(v, channel, routeState.current, now, context, displayed);
+    } catch {}
+    const state = playbackState.get(channel),
+      routed = routeState.current,
+      wall = Date.now(),
+      idleOwner = routed ? routedIdleOwner : idleSearchOwner;
+    const wantsPlayback = routeRenderWatchdog.wantsPlayback(channel);
+    const startupIdle = !!(AUTO_RECOVERY && ALLOW_INDEPENDENT_BACKUP && !returningChannel && !routed?.backgroundHeld && !routed?.backgroundPass && v && !v.seeking && !v.ended && v.readyState < 2 && wantsPlayback && !(typeof backgroundGate !== 'undefined' && !routed && backgroundGate.blocked(channel)));
+    const keep = startupIdle && (routed ? !!(routed.playing && !routed.recovering && !routed.stagnant && routedIdleOwner?.id === routed.id) : !!(shielded && state?.kind === 'native-continuity'));
+    const lastIdleActivity = routed ? routedIdleOwner?.at : state?.at;
+    idleSearchCoordinator.sample({
+      channel,
+      owner: idleOwner?.channel === channel ? idleOwner.origin : null,
+      routeId: routed?.id ?? null,
+      now: wall,
+      keep,
+      eligible: keep && noTime && wall - lastIdleActivity >= 8000 && !cooldownQueue.pending(),
+      context
+    });
+    playbackNudgeTracker.sweep(context);
+    const intended = !!(v && !v.ended && !v.seeking && (wantsPlayback || !v.paused) && (!v.paused || underflow || !!shielded || !!routed && !routeRenderWatchdog.hasConfirmed(routed)));
+    playbackHealth.sample(now, context.context, v, channel, {
+      expected: intended,
+      shield: !!shielded,
+      frames: displayed,
+      routeId: routed?.id ?? null,
+      verified: !!(state?.kind === 'clean' || state?.kind === 'backup') && (!routed || routed.playing && routeRenderWatchdog.hasConfirmed(routed))
+    });
+    try {
+      if (typeof qualityCapabilityProbe !== 'undefined' && !shielded && !returningChannel && progressed) qualityCapabilityProbe.sample(v, channel, context, routeState.current);
+    } catch {}
+    const route = routeState.current;
+    const stableRoute = !route || route.channel === channel && route.nativePinned && route.playing && !route.recovering && !route.stagnant && !route.qualitySwitch && !route.staleSwitch;
+    const healthyBase = !!(sameVideo && active && !v.paused && !underflow && !renderStarved && channel && v.readyState >= 3 && progressed && !start && !shielded && !audioSnapshot && !returningChannel && stableRoute && playbackState.get(channel)?.kind === 'clean');
+    const diagnosticsSafe = !route || route.playbackConfirmed && !route.backgroundHeld && !route.backgroundPass && !route.foregroundRecoveryAt;
+    try {
+      observePlayback(v, channel, now, quality, underflow, context, displayed, !!(cadence === 500 && healthyBase && !logNoProgress && diagnosticsSafe));
+    } catch {}
+    const delay = stableMonitorDelay(healthyBase && !logNoProgress, channel, v, now);
+    if (typeof publishDiagnosticPolicy === 'function') {
+      const routeId = routeState.current?.id ?? null;
+      publishDiagnosticPolicy(delay === 500 && !!diagnosticsSafe, channel, routeId, !!(typeof diagnosticPauseGate !== 'undefined' && diagnosticPauseGate.paused && diagnosticSampleRouteId === routeId));
+    }
+    measurePageCategory('monitorWorkUs', started);
+    monitorMeasured = true;
+    if (panel && !document.hidden) maybeRenderOverlay(v, channel, now, context, !!(shielded || returningChannel || underflow || renderStarved || start || v?.seeking || v && !v.paused && v.readyState < 3 || route && (route.recovering || route.stagnant || route.qualitySwitch || route.qualityRestoring || !route.playing)));
+    return delay;
+  } finally {
+    if (!monitorMeasured) measurePageCategory('monitorWorkUs', started);
+    recordPageWork(started);
+    sampleUsage();
+  }
+}
+const monitorScheduler = createMonitorScheduler(monitorTick);
+monitorScheduler.start();
+for (const event of['popstate', 'hashchange']) window.addEventListener(event, () => {
+  videoCacheUntil = -Infinity;
+  wakeMonitor();
+});
+

@@ -1,0 +1,110 @@
+name: Publish userscript
+
+on:
+  workflow_dispatch:
+
+# The validation job never has repository write permission.
+permissions:
+  contents: read
+
+# Serialize manual publication runs; never cancel a push in progress.
+concurrency:
+  group: userscript-publication-main
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      sha256: ${{ steps.digest.outputs.sha256 }}
+    steps:
+      - name: Require main
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF" != 'refs/heads/main' ]]; then
+            echo 'Select main when running this workflow.' >&2
+            exit 1
+          fi
+      - name: Check out requested source commit
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Compile userscript
+        run: |
+          node tools/build-userscript.cjs
+          node tools/build-userscript.cjs --check
+          node tools/check-publication.cjs
+      - name: Validate generated userscript
+        run: node tests/ci/checks.cjs
+      - name: Run all synthetic regressions and source build tests
+        run: node --test --test-concurrency=1 tests/ci/test-*.cjs
+      - name: Install pinned test-only Playwright
+        run: npm install --prefix tests/ci/browser --no-save --package-lock=false --no-audit --no-fund playwright@1.62.1
+      - name: Install Chromium and Firefox
+        run: ./tests/ci/browser/node_modules/.bin/playwright install --with-deps chromium firefox
+      - name: Run both browser smoke tests on the generated userscript
+        run: node tests/ci/browser/smoke.cjs
+      - name: Record exact validated bytes
+        id: digest
+        run: |
+          set -euo pipefail
+          node tools/build-userscript.cjs --check
+          sha256sum twitch-continuity.user.js
+          digest="$(sha256sum twitch-continuity.user.js | cut -d ' ' -f 1)"
+          printf 'sha256=%s\n' "$digest" >> "$GITHUB_OUTPUT"
+
+  publish:
+    needs: validate
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Check out the exact validated source commit
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: true
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Rebuild and compare with the tested bytes
+        env:
+          EXPECTED_SHA256: ${{ needs.validate.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          node tools/build-userscript.cjs
+          node tools/build-userscript.cjs --check
+          [[ "$EXPECTED_SHA256" =~ ^[a-f0-9]{64}$ ]]
+          printf '%s  twitch-continuity.user.js\n' "$EXPECTED_SHA256" | sha256sum --check --strict
+          node tools/check-publication.cjs
+      - name: Commit and push only the userscript
+        run: |
+          set -euo pipefail
+          # Refuse publication if the source commit is no longer current.
+          current="$(git ls-remote --exit-code origin refs/heads/main | cut -f1)"
+          if [[ "$current" != "$GITHUB_SHA" ]]; then
+            echo 'main changed during validation. Run the workflow again.' >&2
+            exit 1
+          fi
+
+          if git diff --quiet -- twitch-continuity.user.js; then
+            echo 'The validated userscript is already published.'
+            exit 0
+          fi
+
+          version="$(node -p "require('./src/manifest.json').version")"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- twitch-continuity.user.js
+          git commit --only -m "Publish Twitch Continuity v${version}" -- twitch-continuity.user.js
+          # No force push: concurrent changes must be resolved by a new run.
+          git push origin HEAD:refs/heads/main

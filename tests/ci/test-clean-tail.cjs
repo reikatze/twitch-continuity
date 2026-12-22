@@ -85,10 +85,13 @@ const timelineEvents=f=>f.events.filter(e=>e.quietTimeline);
    f.state.updateBackgroundPolicy({channel:'test',routeId:5,hidden:false,pip:false,preserve:false,pass:true,moving:true,at:start+elapsed});
    for(const d of choices)f.body.set(d.url,media(101+i,elapsed,true));
    const before=f.requests.length;assert.equal((await f.scope.fetch(anchor.url)).status,200);await wait(35);
-   const probes=f.requests.slice(before).filter(([url])=>url!==anchor.url).map(([url])=>url);
-   assert(probes.length<=3,probes.join('\n'));rounds.push(probes);
+   const requests=f.requests.slice(before);
+   const probes=requests.filter(([url])=>url!==anchor.url&&choices.some(d=>d.url===url)).map(([url])=>url);
+   const acquisitions=requests.filter(([, options])=>options?.method==='POST');
+   assert(probes.length<=3,probes.join('\n'));
+   assert(acquisitions.length<=((i===0||i===3)?4:0),'at most two sources, direct/persisted acquisition each, once per independent interval');rounds.push(probes);
   }
-  assert.equal(f.event('pass-recovery-unavailable').length,4);
+  assert.equal(f.event('pass-recovery-unavailable').length,4);assert.equal(f.event('direct-backup-checking').length,2);
   assert(rounds.flat().includes(low.url),'lowest eligible rendition is no longer perpetually skipped');
   assert(new Set(rounds.flat()).size>3);
   assert(!f.event('failed').length&&!f.event('pass-recovery-ready').length);

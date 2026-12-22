@@ -85,6 +85,27 @@ async function cancellationRound(){
  const x=b.snapshot().active;assert.equal(x.firstBackupSource,'embed');assert.equal(x.lastBackupSource,'popout');assert.equal(x.firstRecoveredSource,'popout');assert.equal(x.backupLosses,1);assert.equal(x.recoveries[0].seconds,4);assert.equal(x.sourceResults.embed.routeLosses,1);assert.equal(x.sourceResults.embed.failedRounds,1);assert.equal(x.sourceResults.popout.cleanRounds,1);
 }
 console.log('PASS: per-break source-specific recovery metrics');
+{
+ let t=0;const trackerInstance=tracker(()=>t),emit=(name,data={})=>trackerInstance.observe(name,'channel-1',data);
+ emit('continuity-event');emit('quiet-start');t=1000;
+ emit('pass-recovery-checking');
+ emit('pass-catalog-check',{outcome:'rejected',result:'Continuity markers present'});
+ emit('pass-catalog-check',{outcome:'verified'});emit('pass-catalog-check',{outcome:'not-checked'});
+ emit('pass-independent-checking');emit('pass-independent-exhausted',{checked:2});emit('pass-recovery-unavailable');
+ emit('pass-recovery-checking');emit('pass-independent-checking');emit('pass-independent-ready',{checked:1});
+ emit('pass-independent-switch');
+ const p=trackerInstance.snapshot().active.passRecovery;
+ assert.equal(p.rounds,2);assert.equal(p.unavailable,1);assert.equal(p.catalogChecked,2);assert.equal(p.catalogMarked,1);assert.equal(p.catalogVerified,1);assert.equal(p.catalogNotChecked,1);
+ assert.equal(p.independentRounds,2);assert.equal(p.independentChecked,3);assert.equal(p.independentVerified,1);assert.equal(p.independentUnavailable,1);assert.equal(p.independentSwitchRequests,1);
+ assert.equal(trackerInstance.snapshot().active.searchRounds,0,'optional pass probes are separate from full discovery sweeps');
+ t=2000;emit('quiet-tail-released');emit('quiet-release');
+ let active=trackerInstance.snapshot().active;assert.equal(active.viewingState,'Restored (verified clean tail)');assert(active.quietTailActive);assert.equal(active.quietTailReleases,1);assert.equal(active.quietSeconds,2);assert.equal(active.outcome,'Active');
+ t=2500;emit('quiet-tail-reengaged');emit('quiet-start');active=trackerInstance.snapshot().active;assert.equal(active.viewingState,'Suppressed');assert(!active.quietTailActive);assert.equal(active.quietTailReengagements,1);
+ t=3000;emit('quiet-tail-released');emit('quiet-release');t=4000;emit('native-clean',{nativeHeight:1080});
+ const final=trackerInstance.snapshot();assert.equal(final.active,null);assert.equal(final.completed.length,1);assert.equal(final.completed[0].outcome,'Verified native');assert.equal(final.completed[0].quietSeconds,2.5);assert.equal(final.completed[0].quietTailReleases,2);assert(!final.completed[0].quietTailActive);
+ console.log('PASS: per-event optional catalog and independent recovery counts, quiet-tail restoration, reengagement, and final playlist-clean completion');
+}
+
 async function idleRediscovery(){
  const f=fixture(()=>false);await f.master(1);await f.scope.fetch(url('native-1-1080'));
  assert(!f.events.some(e=>e.routeCandidate));

@@ -130,7 +130,7 @@ Twitch Continuity distinguishes all four playback contexts:
 | Background, without PiP | Monitoring and recovery continue when the browser permits; unnecessary resets and visual checks may be deferred. |
 | Background, with PiP | The script attempts to maintain progressing PiP playback and recover when needed, while using context-aware playback confirmation and recovery policies. |
 
-Quality selection and recovery are not guaranteed to behave identically in every context. Browsers can throttle or freeze background tabs, and Twitch's own adaptive quality behavior may select lower resolutions. Some optional route transitions may be delayed until playback is healthy or the tab becomes active. The script cannot override all browser-imposed scheduling or media restrictions.
+Quality selection and recovery are not guaranteed to behave identically in every context. Browsers can throttle or freeze background tabs, and Twitch's own adaptive quality behavior may select lower resolutions. Some optional route transitions may be delayed until playback is healthy or the tab becomes active. The script cannot override all browser-imposed scheduling or media restrictions. If an interruption starts during preserved background playback, returning to a progressing foreground player without PiP allows bounded optional verification of the current rendition catalog. If no clean native rendition is verified, independent sources can be checked in rotating, rate-limited rounds. A fresh compatible candidate must pass the existing reset-time verification; otherwise the current player keeps progressing. Optional searches stop when playback is paused, the context changes, or the clean tail has been verified.
 
 ## Diagnostics and performance
 
@@ -148,7 +148,7 @@ Logs are held in RAM and are not automatically uploaded. Export before refreshin
 
 The performance section reports instrumented, estimated script processing time rather than actual browser process CPU utilization. Network totals represent observed or estimated response payload sizes, not exact total network-interface traffic. The performance section identifies the percentage of responses with available sizes, including estimates; these percentages describe response counts, not byte volume. Unknown sizes are excluded from byte totals, so the totals cannot establish actual bandwidth overhead.
 
-Playback diagnostics distinguish a player restart that resumes clock/frame progression (even during quiet fallback) from verified viewing recovery, which requires verified, unsuppressed playback. Both outcomes have separate observation timeouts.
+Playback diagnostics distinguish a player restart that resumes clock/frame progression (even during quiet fallback) from verified viewing recovery, which requires verified, unsuppressed playback. Both outcomes have separate observation timeouts. Continuity event summaries separately count optional pass-recovery rounds, catalog verification outcomes and independent check outcomes under `passRecovery`. A verified clean-tail release is recorded as restored viewing while the event remains active until the native playlist itself clears; later reengagement of quiet fallback is also recorded.
 
 ### Report a playback issue
 

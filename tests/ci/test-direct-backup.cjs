@@ -96,14 +96,72 @@ async function setup(config={},context={}){
   assert.equal(g.event('direct-backup-ready').length,0);assert.equal(g.event('failed').length,0);
   console.log('PASS: changing visibility or route cancels in-flight direct recovery without obsolete route promotion');
  }
+ async function setupPass(config={}){
+  const f=fixture(true,{},false,config);await f.read(ROOT);await f.read(anchor.url);
+  f.advance(4000);policy(f,{hidden:true,preserve:true});
+  for(const b of choices)f.body.set(b.url,media(102,4000,true));
+  f.body.set(independent.url,media(102,4000));
+  assert.equal(await f.read(anchor.url),media(102,4000,true));
+  assert.equal(f.event('background-pass').at(-1).kind,'started');
+  assert.equal(f.event('direct-backup-checking').length,0);
+  f.advance(2000);policy(f,{pass:true});
+  for(const b of choices)f.body.set(b.url,media(103,6000,true));
+  f.body.set(independent.url,media(103,6000));
+  return f;
+ }
+ {
+  const f=await setupPass();assert.equal(await f.read(anchor.url),media(103,6000,true));await wait(40);
+  const ready=f.event('direct-backup-ready').at(-1);assert(ready,JSON.stringify(f.events.filter(e=>e.routeEvent)));
+  assert.equal(ready.kind,'optional');assert.equal(ready.candidate.variant,independent.url);
+  assert.notEqual(ready.candidate.tokenRef,f.route.tokenRef);assert.equal(f.event('failed').length,0);assert.equal(f.state.current.id,5);
+  // Page acceptance is separate; routing the candidate still requires a fresh reset-time check.
+  f.state.current={...ready.candidate,id:6,channel:'test',nativePinned:false,directBackup:true,playing:false};
+  assert((await f.read(ROOT)).includes(independent.url));assert(f.event('master-routed').some(e=>e.id===6));
+  console.log('PASS: foreground restoration after background pass checks fresh independent sources without disrupting the current fetch');
+  const g=await setupPass();g.body.set(high.url,media(103,6000));await g.read(anchor.url);await wait(40);
+  assert.equal(g.event('pass-recovery-ready').length,1);assert.equal(g.event('direct-backup-checking').length,0);
+  console.log('PASS: freshly verified same-session alternative takes priority over optional independent search');
+ }
+ {
+  const f=await setupPass();f.body.set(independent.url,media(103,6000,true));await f.read(anchor.url);await wait(40);
+  assert.equal(f.event('direct-backup-ready').length,0);assert.equal(f.event('direct-backup-exhausted').length,1);
+  assert.equal(f.event('direct-backup-exhausted')[0].kind,'optional');assert.equal(f.event('failed').length,0);
+  f.advance(5000);policy(f,{pass:true});assert.equal(await f.read(anchor.url),media(103,6000,true));await wait(40);
+  assert.equal(f.event('direct-backup-checking').length,1,'independent acquisition must be rate bounded');
+  f.advance(8000);policy(f,{pass:true});for(const b of choices)f.body.set(b.url,media(109,18000,true));
+  f.body.set(independent.url,media(109,18000));await f.read(anchor.url);await wait(40);
+  assert.equal(f.event('direct-backup-checking').length,2);assert.equal(f.event('direct-backup-ready').length,1);
+  console.log('PASS: unsuccessful optional independent search retains player, observes twelve-second cadence, and can retry');
+ }
+ {
+  for(const context of [{hidden:true,preserve:true},{pip:true},{intentionalPause:true},{tailReleased:true},{moving:false,intentionalPause:true}]){
+   const f=await setupPass();policy(f,{pass:true,...context});await f.read(anchor.url);await wait(20);assert.equal(f.event('direct-backup-checking').length,0);
+  }
+  const f=await setupPass();f.body.set(independent.url,media(90,-20000));await f.read(anchor.url);await wait(40);assert.equal(f.event('direct-backup-ready').length,0);assert.equal(f.event('failed').length,0);
+  console.log('PASS: background, PiP, manual pause, released tail, and stale alternative cannot promote optional independent recovery');
+ }
+ {
+  const f=await setupPass({tokenDelay:150});await f.read(anchor.url);await wait(30);assert.equal(f.event('direct-backup-checking').length,1);
+  policy(f,{pass:true,pip:true});await wait(180);assert.equal(f.event('direct-backup-ready').length,0);assert.equal(f.event('failed').length,0);
+  const g=await setupPass({tokenDelay:150});await g.read(anchor.url);await wait(30);
+  g.state.current={...g.route,id:6};g.state.cancelObsolete();await wait(180);assert.equal(g.event('direct-backup-ready').length,0);assert.equal(g.event('failed').length,0);
+  console.log('PASS: optional independent probe cannot promote after PiP entry or a route change');
+  const h=await setupPass({tokenDelay:150});await h.read(anchor.url);await wait(30);
+  policy(h,{pass:true,tailReleased:true});await wait(180);assert.equal(h.event('direct-backup-ready').length,0);assert.equal(h.event('failed').length,0);
+  assert.equal(h.event('direct-backup-exhausted').at(-1)?.outcome,'obsolete');
+  const j=await setupPass({tokenDelay:150});await j.read(anchor.url);await wait(30);
+  j.body.set(anchor.url,media(103,6000));await j.read(anchor.url);await wait(180);
+  assert.equal(j.event('background-pass-ended').length,1);assert.equal(j.event('direct-backup-ready').length,0);
+  console.log('PASS: verified tail or clean current playlist cancels pending optional independent promotion');
+ }
 })().catch(e=>{console.error(e);process.exitCode=1;});
 {
  const handler=code.slice(findAnchor(code, 'function handleRouteEvent('),findAnchor(code, '\ninstall(window,report'));
  vm.runInNewContext(`(()=>{
- let routeId=5,status='',routePhase='',routeSince=0,lastQuality='',resets=0,commits=0,fallbacks=0,hidden=false,pip=false;
+ let routeId=5,status='',routePhase='',routeSince=0,lastQuality='',resets=0,commits=0,fallbacks=0,hidden=false,pip=false,commitPass=true,resetAvailable=true,passSwitches=0;
  const old={id:5,channel:'test',nativePinned:true,playing:true,recovering:true,tokenRef:'t',catalogSize:5};
  const routeState={current:{...old}},performanceTotals={directBackupSwitches:0,directBackupRouted:0};
- const currentChannel=()=> 'test',mainVideo=()=>({paused:false,seeking:false,ended:false}),playbackContext=()=>({hidden,pip}),performance={now:()=>0},findReset=()=>()=>resets++,protect=()=>{},shieldChannel=()=>{},publishRoute=()=>commits++,debug=()=>{},endRoute=()=>fallbacks++,nativeReturnHold=new Map();
+ const currentChannel=()=> 'test',mainVideo=()=>({paused:false,seeking:false,ended:false}),playbackContext=()=>({hidden,pip}),performance={now:()=>0},findReset=()=>resetAvailable?()=>resets++:null,canCommitPassRecovery=()=>commitPass&&!hidden&&!pip,trackContinuity=(name)=>{if(name==='pass-independent-switch')passSwitches++},protect=()=>{},shieldChannel=()=>{},publishRoute=()=>commits++,debug=()=>{},endRoute=()=>fallbacks++,nativeReturnHold=new Map();
  ${handler}
  const good={id:5,channel:'test',routeEvent:'direct-backup-ready',verifiedAt:Date.now(),candidate:{tokenRef:'other',variant:'v',master:'m',checkedEdge:1}};
  handleRouteEvent({...good,verifiedAt:Date.now()-2100});assert.equal(resets,0);assert.equal(fallbacks,1);
@@ -112,6 +170,14 @@ async function setup(config={},context={}){
  pip=false;handleRouteEvent({...good,candidate:{...good.candidate,tokenRef:'t'}});assert.equal(resets,0);assert.equal(fallbacks,4);
  handleRouteEvent(good);assert.equal(resets,1);assert.equal(routeState.current.id,6);assert.equal(routeState.current.nativePinned,false);assert.equal(routeState.current.directBackup,true);assert.equal(performanceTotals.directBackupSwitches,1);
  assert(routeState.current.returnAfter>Date.now());handleRouteEvent(good);assert.equal(resets,1);
+ routeState.current={...old,id:6,recovering:false,backgroundPass:true};
+ const optional={...good,id:6,kind:'optional'};
+ commitPass=false;handleRouteEvent(optional);assert.equal(resets,1);assert.equal(fallbacks,4);
+ commitPass=true;handleRouteEvent({...optional,verifiedAt:Date.now()-3000});assert.equal(resets,1);assert.equal(fallbacks,4);
+ resetAvailable=false;handleRouteEvent(optional);assert.equal(resets,1);assert.equal(fallbacks,4);
+ resetAvailable=true;handleRouteEvent({...optional,candidate:{...optional.candidate,tokenRef:'t'}});assert.equal(resets,1);assert.equal(fallbacks,4);
+ handleRouteEvent(optional);assert.equal(resets,2);assert.equal(passSwitches,1);assert.equal(routeState.current.id,7);assert.equal(routeState.current.nativePinned,false);
+ handleRouteEvent(optional);assert.equal(resets,2);
  })()`,{assert,Date});
  console.log('PASS: page authorizes one foreground direct reset only for fresh cross-session candidate; stale, hidden, PiP or same-session evidence falls back');
 }

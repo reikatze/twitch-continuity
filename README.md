@@ -87,7 +87,7 @@ Expand **Configurable options** in the overlay to change settings using dropdown
 | --- | --- | --- | --- |
 | Minimum fallback resolution | 144p | Original quality only, 144p, 160p, 360p, 480p, 720p | The minimum permitted height for lower-resolution fallback candidates. Higher values preserve a stronger quality floor but may reduce the number of usable backups. Original quality only disables lower-resolution fallback. This does not force Twitch's native player to a fixed resolution. |
 | Independent backup | On | On / Off | Allows the script to route Twitch's existing player to an independently verified backup source when appropriate. Turning it off disables independent player routing, not every continuity feature. |
-| Quiet fallback | On | On / Off | Temporarily mutes playback and hides the inline video during a recognized continuity event when replacement is unavailable. In PiP, the video remains visible and only audio is muted. The script attempts to restore the original audio and inline visibility when the event ends. |
+| Quiet fallback | On | On / Off | Temporarily mutes playback and hides the inline video during a recognized continuity event when replacement is unavailable. In PiP, the video remains visible and only audio is muted. The script restores inline visibility when the event ends and attempts to restore the original audio when audible playback is permitted. Clean playback can continue muted while waiting for permission. |
 | Endpoint protection | On | On / Off | Intercepts fetch requests to one specific continuity-related Twitch endpoint, returning an empty successful response locally instead of sending the matching request. It does not indiscriminately block Twitch API traffic. Disable it and reload if endpoint-related functionality is affected. |
 | Strict marked segments | Off | On / Off | Experimental mode that marks explicitly identified media segments as HLS gaps and rejects requests for those segments. Enable only if needed for testing; it can cause buffering, stalls, or skipped playback. |
 | Automatic recovery | On | On / Off | Enables automatic recovery actions for eligible playback problems, including stalled playback, startup issues, and certain stagnant routes. |
@@ -144,6 +144,10 @@ Quality selection and recovery are not guaranteed to behave identically in every
 
 The overlay shows the current retained event count and approximate log size in KB. The event log is bounded to limit memory growth, with separate retention for important events. Diagnostic recording pauses during intentional playback pauses and resumes when playback resumes; the engine may perform necessary playback bookkeeping while recording is paused.
 
+Audio restoration diagnostics include `audio-restore-deferred`, `audio-restore-completed`, `audio-restore-cancelled`, and `audio-restore-blocked`. These distinguish clean visible playback waiting for browser audio permission from an active quiet shield. If an apparently permitted unmute synchronously pauses a previously playing video, the script makes one muted resume attempt and waits for an explicit audio restoration request rather than retrying the unmute.
+
+Rejected auxiliary and GraphQL fetches are recorded as `request` diagnostics by broad endpoint category and failure class. Repeated identical categories are rate-limited; raw error messages, request bodies, headers, and signed URLs are not included. Original fetch rejection behavior is preserved without retries, simulated successes, or suppression of Twitch's own promise errors.
+
 Logs are held in RAM and are not automatically uploaded. Export before refreshing or closing the tab if you want to retain the session. **Clear event log** clears retained events while keeping session summaries.
 
 The performance section reports instrumented, estimated script processing time rather than actual browser process CPU utilization. Network totals represent observed or estimated response payload sizes, not exact total network-interface traffic. The performance section identifies the percentage of responses with available sizes, including estimates; these percentages describe response counts, not byte volume. Unknown sizes are excluded from byte totals, so the totals cannot establish actual bandwidth overhead.
@@ -179,7 +183,7 @@ Diagnostic exports are designed to omit raw access tokens, signatures, credentia
 
 **Playback freezes in background PiP.** Return to the Twitch tab if needed to resume playback, then export a diagnostic log before refreshing. Include the playback context and whether activating the tab resolved the issue.
 
-**Audio remains muted.** Press `Alt + Shift + U` to restore audio manually. If necessary, disable Quiet fallback and apply the change by reloading.
+**Audio remains muted.** If the browser has not yet permitted audible autoplay, Twitch Continuity releases the visual shield without forcing an unmute that could pause the player. Interact with the Twitch page or press `Alt + Shift + U` to request audio restoration explicitly. The script does not automatically resume a deliberately paused video. If necessary, disable Quiet fallback and apply the change by reloading.
 
 **The player reports access or rate-limit errors.** Keep adaptive request protection enabled, allow its cooldowns to complete, and avoid repeated refreshes. If necessary, test with endpoint protection disabled and reload.
 

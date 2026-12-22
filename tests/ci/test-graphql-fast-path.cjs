@@ -48,9 +48,9 @@ function reply(body,url=endpoint,mime='application/json',status=200,redirected=f
   await assert.rejects(scope.fetch(endpoint),e=>e===failure);
   assert.equal(api.perfDelta.graphqlFetchFastPaths,3);
   logState.flushPerformance();
-  assert.equal(events.length,1);assert.equal(events[0].counters.graphqlFetchFastPaths,3);
+  assert.equal(events.length,2);assert.equal(events[0].kind,'player-graphql');assert.equal(events[0].result,'Network error');assert.equal(events[0].cdnGroup,'gql');assert.equal(events[1].counters.graphqlFetchFastPaths,3);
   assert(!JSON.stringify(events).includes('PRIVATE'));
-  console.log('PASS: exact GraphQL endpoint bypasses playback processing; original request/response identities, body streams, HTTP status and rejection preserved; only aggregate counter emitted');
+  console.log('PASS: exact GraphQL endpoint bypasses playback processing; original request/response identities, body streams, HTTP status and rejection preserved; successes use only aggregate telemetry; rejection recorded safely');
  }
  {
   const {scope,api,handlers,requests}=fixture();
@@ -100,6 +100,31 @@ function reply(body,url=endpoint,mime='application/json',status=200,redirected=f
   await odd;
   assert(events.some(e=>e.quietTimeline&&e.kind==='invalid'&&/prior playback generation/.test(e.reason)));
   console.log('PASS: ordinary in-flight GraphQL requests do not affect route changes; unexpected media retains conservative timeline validation');
+ }
+ {
+  const {scope,events,requests,handlers,logState}=fixture();
+  logState.mode='minimal';
+  const auxiliary='https://unrelated.example/private/PATH_VALUE?secret=QUERY_VALUE';
+  const twitchAux='https://www.twitch.tv/private/PATH_VALUE?secret=QUERY_VALUE';
+  const failure=new TypeError('PRIVATE_NETWORK_ERROR');
+  handlers.set(auxiliary,()=>{throw failure;});
+  handlers.set(twitchAux,()=>{throw failure;});
+  handlers.set(endpoint,()=>{throw failure;});
+  for(let i=0;i<10;i++)await assert.rejects(scope.fetch(auxiliary),e=>e===failure);
+  await assert.rejects(scope.fetch(twitchAux),e=>e===failure);
+  await assert.rejects(scope.fetch(endpoint),e=>e===failure);
+  const abort=new Error('PRIVATE_ABORT');abort.name='AbortError';
+  handlers.set(auxiliary,()=>{throw abort;});
+  await assert.rejects(scope.fetch(auxiliary),e=>e===abort);
+  assert.equal(requests.length,13,'failures never retry or fabricate success');
+  const failures=events.filter(e=>e.requestMetric);
+  assert.equal(failures.length,4,'rate limit is scoped by broad group and failure category');
+  assert(failures.some(e=>e.kind==='player-auxiliary'&&e.cdnGroup==='other'&&e.result==='Network error'));
+  assert(failures.some(e=>e.kind==='player-auxiliary'&&e.cdnGroup==='twitch'&&e.result==='Network error'));
+  assert(failures.some(e=>e.kind==='player-graphql'&&e.result==='Network error'));
+  assert(failures.some(e=>e.kind==='player-auxiliary'&&e.result==='Aborted'));
+  assert(!/PRIVATE|PATH_VALUE|QUERY_VALUE|https:\/\//.test(JSON.stringify(failures)));
+  console.log('PASS: auxiliary and exact GraphQL failures retain original error identity, bounded privacy-safe diagnostics in minimal mode and no retries');
  }
  {
   const {scope,api,events,requests,handlers}=fixture();

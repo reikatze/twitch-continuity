@@ -130,6 +130,7 @@ const pause=ms=>new Promise(r=>setTimeout(r,ms));
  vm.runInNewContext(`(()=>{
  let now=0,pip=false,hidden=false,shielded=null,audioSnapshot=null,shieldStarted=0,quietTotalMs=0,quietLastMs=0,quietCount=0,releaseAt=0,releaseCheck=null,quietChannel='',manualBypass=false,restoring=false,returningChannel='';
  const v={muted:false,volume:.65,readyState:4,currentTime:0,paused:false,seeking:false,style:{value:'.75',priority:'',writes:0,getPropertyValue(){return this.value},getPropertyPriority(){return this.priority},setProperty(name,val,p){this.value=val;this.priority=p;this.writes++},removeProperty(){this.value='';this.priority='';this.writes++}}};
+ const navigator={userActivation:{hasBeenActive:true}},savedMutePreference=()=>false;
  const performance={now:()=>now},performanceTotals={styleWritesAvoided:0},events=[],debug=(name,data)=>events.push({name,data}),debugLog={alias:()=> 'test'},document={hidden:false,addEventListener:()=>{}},playbackContext=()=>({hidden,pip,visual:!hidden||pip}),captureAudio=v=>({muted:v.muted,volume:v.volume}),QUIET_CONTINUITY_EVENTS=true,routeState={current:null},playbackState=new Map([['test',{kind:'native-continuity',at:Date.now()}]]);
  ${shielding}
  protect(v,'test',now);assert(v.muted);assert.equal(v.style.value,'0');assert.equal(shieldMode(),'hidden-and-muted-inline');

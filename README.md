@@ -21,6 +21,23 @@ Twitch Continuity works alongside Twitch's existing player rather than replacing
 - Movable, resizable, minimizable overlay with live playback information and diagnostic counters.
 - RAM-only diagnostic recording, adjustable logging detail, and JSON export.
 
+## Resource footprint
+
+Twitch Continuity is designed to reuse Twitch's existing player, avoid redundant work, and keep diagnostics bounded. The following examples come from two previous live-playback diagnostic exports with default settings (Adaptive logging). Both sessions included two detected continuity events and a successful worker-counter flush.
+
+| Metric | 64-minute session (v1.0.0) | 10-minute session (v1.0.1) |
+| --- | ---: | ---: |
+| Estimated average script CPU (single-core equivalent) | 0.06% | 0.12% |
+| Total sampled script processing time | 2.27 s | 0.73 s |
+| RAM-only retained diagnostic log (approx. serialized size) | 2.57 MB | 1.04 MB |
+| Tracked additional network payload (session total) | 30.08 MB | 9.97 MB |
+| Tracked additional network payload (normalized per hour) | 28.17 MB/h | 58.57 MB/h |
+| Additional response-size coverage (by response count) | 100% | 98.21% |
+
+**How these figures were calculated:** CPU is the script's instrumented synchronous work divided by total session time (3,843 s and 613 s), not browser-process CPU usage. The log figures estimate the serialized size of retained diagnostic entries at export, not the total in-memory JavaScript heap or browser RAM. Additional network payload combines tracked continuity request-body and response sizes; most of these response sizes were estimates (392 of 410 and 161 of 168 responses, respectively). Three additional response sizes were unavailable in the shorter session. Network totals exclude unknown sizes, protocol overhead, normal video traffic, and other traffic not captured by the counters. Hourly figures are the observed session totals normalized by session length, not guaranteed future usage. MB means 1,000,000 bytes.
+
+These are illustrative historical samples, not controlled measurements of v1.0.4 or guaranteed limits. Actual CPU, RAM, and network usage vary with browser, logging mode, playback duration, stream conditions, and recovery activity. A full browser-memory and network comparison against native playback has not yet been measured.
+
 ## Installation
 
 ### Requirements

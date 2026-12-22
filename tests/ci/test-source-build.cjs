@@ -5,7 +5,9 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { compile } = require('../../tools/build-userscript.cjs');
+const { assemble, compile } = require('../../tools/build-userscript.cjs');
+const { compact } = require('../../tools/minify-userscript.cjs');
+const { parse, structure } = require('./parse.cjs');
 const { checkPublication, compareVersions } = require('../../tools/check-publication.cjs');
 const { validate } = require('./checks.cjs');
 
@@ -20,6 +22,48 @@ test('source build is deterministic and the candidate passes distribution valida
   // Check the candidate without requiring it to have been published yet.
   assert(!first.output.includes('__TC_VERSION__'));
   assert(!first.output.includes('/* @tc:'));
+});
+
+test('compact distribution preserves every raw executable token, syntax node and metadata line', () => {
+  const readable = assemble(root).output;
+  const { output, bytes, readableBytes } = compile(root);
+  const before = parse(readable), after = parse(output);
+  assert.deepEqual(after.tokens.map(t => output.slice(t.start, t.end)),
+    before.tokens.map(t => readable.slice(t.start, t.end)));
+  assert.equal(structure(after.ast), structure(before.ast));
+  assert.equal(output.slice(0, after.tokens[0].start), readable.slice(0, before.tokens[0].start));
+  assert.equal(bytes, Buffer.byteLength(output));
+  assert.equal(readableBytes, Buffer.byteLength(readable));
+  assert(bytes < readableBytes, 'Production build should be smaller than the readable assembly');
+});
+
+test('compact builder safely handles line-sensitive JavaScript and preserves legal notices', () => {
+  const source = [
+    '// ==UserScript==',
+    '// @version 1.1.1',
+    '// ==/UserScript==',
+    '(function() {',
+    "  'use strict';",
+    '  function install() {',
+    '    /*! retained legal notice */',
+    '    const escaped = "\\x61";',
+    '    // development-only note',
+    '    return',
+    '    { value: escaped };',
+    '  }',
+    '  const noOp = + +1;',
+    '})();',
+    ''
+  ].join('\n');
+  const result = compact(source);
+  const before = parse(source), after = parse(result);
+  assert.equal(structure(after.ast), structure(before.ast));
+  assert.deepEqual(after.tokens.map(t => result.slice(t.start, t.end)),
+    before.tokens.map(t => source.slice(t.start, t.end)));
+  assert(result.includes('/*! retained legal notice */'));
+  assert(result.includes('"\\x61"'));
+  assert(!result.includes('development-only note'));
+  assert(!result.includes('  function install'));
 });
 
 function inCopy(fn) {

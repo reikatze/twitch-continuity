@@ -7,6 +7,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
+const { compact } = require('./minify-userscript.cjs');
 
 const projectRoot = path.resolve(__dirname, '..');
 const filename = 'twitch-continuity.user.js';
@@ -36,7 +37,7 @@ function replaceOnce(text, marker, content) {
   return text.replace(marker, () => content);
 }
 
-function compile(root = projectRoot) {
+function assemble(root = projectRoot) {
   const src = path.join(root, 'src');
   const manifest = JSON.parse(readText(path.join(src, 'manifest.json')));
   const { version, engine, page } = manifest;
@@ -73,14 +74,29 @@ function compile(root = projectRoot) {
   assert(output.startsWith('// ==UserScript==\n'), 'Missing leading metadata');
   assert(output.includes('// @version         ' + version + '\n'), 'Version metadata not synchronized');
   new vm.Script(output, { filename }); // Validate the final lexical scopes.
-  return { output, version, sha256: crypto.createHash('sha256').update(output, 'utf8').digest('hex') };
+  return { output, version };
+}
+
+function compile(root = projectRoot) {
+  const { output: readable, version } = assemble(root);
+  const output = compact(readable);
+  new vm.Script(output, { filename });
+  const bytes = Buffer.byteLength(output);
+  const readableBytes = Buffer.byteLength(readable);
+  assert(bytes <= readableBytes, 'Compact output exceeds readable source size');
+  return { output, version, bytes, readableBytes,
+    sha256: crypto.createHash('sha256').update(output, 'utf8').digest('hex') };
 }
 
 function main() {
   const args = process.argv.slice(2);
-  assert(args.length === 0 || (args.length === 1 && ['--check', '--stdout'].includes(args[0])),
-    'Usage: node tools/build-userscript.cjs [--check|--stdout]');
-  const { output, version, sha256 } = compile();
+  assert(args.length === 0 || (args.length === 1 && ['--check', '--stdout', '--readable'].includes(args[0])),
+    'Usage: node tools/build-userscript.cjs [--check|--stdout|--readable]');
+  if (args[0] === '--readable') {
+    process.stdout.write(assemble().output);
+    return;
+  }
+  const { output, version, sha256, bytes, readableBytes } = compile();
   const destination = path.join(projectRoot, filename);
   if (args[0] === '--stdout') {
     process.stdout.write(output);
@@ -97,7 +113,7 @@ function main() {
       if (fs.existsSync(temp)) fs.unlinkSync(temp);
     }
   }
-  console.log('Userscript v' + version + ' · SHA-256 ' + sha256);
+  console.log('Userscript v' + version + ' · ' + bytes + ' bytes (readable ' + readableBytes + ') · SHA-256 ' + sha256);
 }
 if (require.main === module) main();
-module.exports = { compile };
+module.exports = { assemble, compile };

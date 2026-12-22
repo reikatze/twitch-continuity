@@ -35,7 +35,7 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
-      - name: Compile userscript
+      - name: Compile and minify userscript
         run: |
           node tools/build-userscript.cjs
           node tools/build-userscript.cjs --check
@@ -76,7 +76,7 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
-      - name: Rebuild and compare with the tested bytes
+      - name: Rebuild minified userscript and compare with the tested bytes
         env:
           EXPECTED_SHA256: ${{ needs.validate.outputs.sha256 }}
         run: |

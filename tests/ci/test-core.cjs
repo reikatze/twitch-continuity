@@ -5,7 +5,7 @@ const script=fs.readFileSync('twitch-continuity.user.js','utf8');
 
 // Verify source representations decode to the original protocol values.
 const decoded=script.replace(/\\x([0-9a-f]{2})/gi,(_,x)=>String.fromCharCode(parseInt(x,16))).replace(/\\u([0-9a-f]{4})/gi,(_,x)=>String.fromCharCode(parseInt(x,16))).replace(/%([0-9a-f]{2})/gi,(_,x)=>String.fromCharCode(parseInt(x,16)));
-for(const value of ['X-TV-TWITCH-\x41\x44-ROLL-TYPE','X-TV-TWITCH-\x41\x44-COUNT','edge.\x61\x64\x73.twitch.tv','\x73\x68\x6f\x77\x5f\x61\x64\x73','\x61\x64\x62\x6c\x6f\x63\x6b\x5f\x65\x6e\x61\x62\x6c\x65\x64','\x73\x74\x69\x74\x63\x68\x65\x64[- ]\x61\x64','https://github.com/pixeltris/\x54\x77\x69\x74\x63\x68\x41\x64\x53\x6f\x6c\x75\x74\x69\x6f\x6e\x73','https://github.com/brave/\x61\x64\x62\x6c\x6f\x63\x6b-lists/']){
+for(const value of ['X-TV-TWITCH-\x41\x44-ROLL-TYPE','X-TV-TWITCH-\x41\x44-COUNT','edge.\x61\x64\x73.twitch.tv','\x73\x68\x6f\x77\x5f\x61\x64\x73','\x61\x64\x62\x6c\x6f\x63\x6b\x5f\x65\x6e\x61\x62\x6c\x65\x64','\x73\x74\x69\x74\x63\x68\x65\x64[- ]\x61\x64']){
   assert(decoded.includes(value),'Required value changed: '+value);
 }
 const install=vm.runInNewContext('('+script.slice(findAnchor(script, 'function install('),findAnchor(script, '\nlet status='))+')',{URL,Response,AbortController,setTimeout,clearTimeout,Date,Promise});

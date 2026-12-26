@@ -1,6 +1,7 @@
 function togglePanel() {
   if (panel) {
     overlayPreference.setVisible(false);
+    exceptionUiRefresh = null;
     for (const[id, entry]of overlaySections) overlayOpen.set(id, entry.details.open);
     if (catalogDetails) catalogOpen = catalogDetails.open;
     panelLayout?.setWorking?.(false);
@@ -184,7 +185,9 @@ function togglePanel() {
   Object.assign(minButton.style, {width: '24px', height: '24px', padding: '0', fontSize: '14px'});
   const headerActions = document.createElement('div');
   Object.assign(headerActions.style, {display: 'flex', gap: '5px', flex: '0 0 auto', marginLeft: 'auto'});
-  headerActions.append(resetButton, minButton);
+  const exceptionHeart = createExceptionHeart(logButton(''));
+  exceptionUiRefresh = () => updateExceptionHeart(exceptionHeart);
+  headerActions.append(exceptionHeart, resetButton, minButton);
   header.append(headerActions);
   actions.append(logButton('Export', exportDebugLog), logButton('Mark issue', () => {
     debug('user-marked-issue', videoSnapshot(mainVideo(), currentChannel()));

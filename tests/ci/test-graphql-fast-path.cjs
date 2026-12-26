@@ -118,11 +118,11 @@ function reply(body,url=endpoint,mime='application/json',status=200,redirected=f
   await assert.rejects(scope.fetch(auxiliary),e=>e===abort);
   assert.equal(requests.length,13,'failures never retry or fabricate success');
   const failures=events.filter(e=>e.requestMetric);
-  assert.equal(failures.length,4,'rate limit is scoped by broad group and failure category');
-  assert(failures.some(e=>e.kind==='player-auxiliary'&&e.cdnGroup==='other'&&e.result==='Network error'));
+  assert.equal(failures.length,2,'only scoped failures are recorded');
+  assert(!failures.some(e=>e.cdnGroup==='other'));
   assert(failures.some(e=>e.kind==='player-auxiliary'&&e.cdnGroup==='twitch'&&e.result==='Network error'));
   assert(failures.some(e=>e.kind==='player-graphql'&&e.result==='Network error'));
-  assert(failures.some(e=>e.kind==='player-auxiliary'&&e.result==='Aborted'));
+  assert(!failures.some(e=>e.result==='Aborted'));
   assert(!/PRIVATE|PATH_VALUE|QUERY_VALUE|https:\/\//.test(JSON.stringify(failures)));
   console.log('PASS: auxiliary and exact GraphQL failures retain original error identity, bounded privacy-safe diagnostics in minimal mode and no retries');
  }

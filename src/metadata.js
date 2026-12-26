@@ -19,6 +19,4 @@
 // @noframes
 // @attribution     Original project (https://github.com/reikatze/twitch-continuity)
 // ==/UserScript==
-// References: https://github.com/pixeltris/Twitch%41%64Solutions (MIT; archived repository).
-// Brave experimental filter reference: https://github.com/brave/%61%64%62%6c%6f%63%6b-lists/blob/master/brave-lists/experimental.txt
 // All stream selection, recovery and diagnostics implemented independently.

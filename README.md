@@ -85,6 +85,8 @@ To temporarily disable the script, turn it off in your user script manager and r
 
 The overlay is visible by default and remembers your visibility preference. On first use, it shows a shortcut hint until you hide the overlay for the first time.
 
+Fetch interception is limited to HTTP(S) destinations under `twitch.tv` and `ttvnw.net`. Other destinations go directly to native fetch without continuity processing, counters, or logging; their redirects are not inspected.
+
 ### Keyboard shortcuts and overlay controls
 
 | Action | Control |
@@ -98,8 +100,9 @@ The overlay is visible by default and remembers your visibility preference. On f
 | Resize the overlay | Drag either bottom corner (invisible resize targets) |
 | Minimize or expand the overlay | Header minimize/expand button |
 | Restore overlay size and position | Header **Reset Position** button |
+| Exclude or re-enable the current channel | Heart button beside **Reset Position** |
 
-Hiding or minimizing the overlay does not disable the continuity engine. Overlay layout, visibility, and appearance preferences are remembered where browser site storage is available.
+Hiding or minimizing the overlay does not disable the continuity engine. The heart is gray when continuity is enabled and filled with the configured border color when the channel is excluded. Channel exceptions are saved locally per Twitch origin and take effect after an automatic page reload. Excluded channels run only the lightweight exception controls, with no continuity fetch or worker interception, playback monitors, or diagnostic recording. Navigating between excluded and enabled channels also reloads the page. Overlay layout, visibility, and appearance preferences are remembered where browser site storage is available.
 
 ### What the overlay shows
 
@@ -329,6 +332,6 @@ Open the repository's [Actions tab](https://github.com/reikatze/twitch-continuit
 
 ## Acknowledgments
 
-The source contains references and attribution to prior technical work by pixeltris and Brave; the continuity selection, recovery, and diagnostics are independently implemented. See the userscript's source comments for the original references.
+The continuity selection, recovery, and diagnostics are independently implemented.
 
 This project is not endorsed by or affiliated with Twitch. Review Twitch's applicable terms and your browser's user script permissions before use.

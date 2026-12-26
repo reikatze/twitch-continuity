@@ -85,18 +85,36 @@ async function fetchPaths(){
  const e=expose(next,'perfDelta')(s,x=>events.push(x),144,null,false,true,{current:null});
  const ordinary='https://example.com/plain', input=new URL(ordinary),init={headers:{'X-Foo':'bar'}};
  assert.equal(await s.fetch(input,init),responses.at(-1).r);assert.equal(requests.at(-1).input,input);assert.equal(requests.at(-1).init,init);
- await s.fetch('https://example.com/segment.ts');assert.equal(e.perfDelta.ordinaryFetchFastPaths,2);assert.equal(e.perfDelta.playbackRequests,undefined);
- const redirect=await s.fetch('https://example.com/redirect-playlist');assert(!redirect.bodyUsed);assert.equal(responses.at(-1).clones(),1);assert(events.some(x=>x.playlistSample&&x.hasContinuityMarkers));
- await s.fetch('https://example.com/redirect-media');assert.equal(responses.at(-1).clones(),0);
+ await s.fetch('https://example.com/segment.ts');assert.equal(e.perfDelta.ordinaryFetchFastPaths,undefined);assert.equal(e.perfDelta.playbackRequests,undefined);
+ const outside=await s.fetch('https://example.com/redirect-playlist');assert(!outside.bodyUsed);assert.equal(responses.at(-1).clones(),0);assert.equal(events.length,0);
+ const redirect=await s.fetch('https://www.twitch.tv/redirect-playlist');assert(!redirect.bodyUsed);assert.equal(responses.at(-1).clones(),1);assert(events.some(x=>x.playlistSample&&x.hasContinuityMarkers));
+ await s.fetch('https://www.twitch.tv/redirect-media');assert.equal(responses.at(-1).clones(),0);
  await s.fetch(new Request('https://video.ttvnw.net/live/known.ts',{method:'HEAD'}));assert.equal(responses.at(-1).clones(),0);
  await s.fetch('https://video.ttvnw.net/live/known.m4a');
  await assert.rejects(s.fetch('https://video.ttvnw.net/live/failed.ts'),/failure/);
  assert.equal(e.perfDelta.playbackRequests,5);assert.equal(e.perfDelta.playbackBytes,369);assert.equal(e.perfDelta.playbackUnknown,1);
  assert.equal((await s.fetch('https://edge.\x61\x64\x73.twitch.tv/')).status,200);
- assert.equal(requests.length,7);
+ assert.equal(requests.length,8);
  console.log('PASS: ordinary request passthrough, redirects to playlists and media, HEAD, failed media, correct accounting, exact endpoint handling');
 }
 fetchPaths().catch(e=>{console.error(e);process.exitCode=1});
+// Unscoped input returns the exact native promise with untouched arguments and
+// never observes even a response that appears to redirect to a playback host.
+{
+ const response=new Response('native');
+ Object.defineProperty(response,'url',{get(){throw Error('out-of-scope response must not be inspected');}});
+ const promise=Promise.resolve(response), calls=[], events=[];
+ const scope={location:{href:'https://www.twitch.tv/test'},fetch(input,init){calls.push([input,init]);return promise;}};
+ const e=expose(next,'perfDelta')(scope,x=>events.push(x),144,null,false,true,{current:null});
+ for(const input of ['https://twitch.tv.example.org/path','https://example.org/video.m3u8',new URL('https://example.org/'),new Request('https://example.org/'),'data:text/plain,hello','https://[invalid']) {
+  const init={method:'GET'};
+  assert.equal(scope.fetch(input,init),promise);
+  assert.equal(calls.at(-1)[0],input);assert.equal(calls.at(-1)[1],init);
+ }
+ assert.equal(events.length,0);assert.equal(Object.keys(e.perfDelta).length,0);
+ console.log('PASS: out-of-scope requests return native promise without response inspection, logging or counters');
+}
+
 
 // Exercise the actual monitoring loop as well as the isolated timer/policy.
 {

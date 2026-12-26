@@ -1,8 +1,14 @@
-  scope.fetch = async function(input, init) {
+  scope.fetch = function(input, init) {
     let requested = null;
     try {
       requested = new URL(typeof input === 'string' ? input : input.url || String(input), scope.location.href);
     } catch {}
+    // Only the initial HTTP(S) request destination determines eligibility.
+    // Pass other requests straight to native fetch, including its original promise.
+    if (!isTwitchHost(requested) || !/^(?:https?):$/.test(requested.protocol)) return native(input, init);
+    return scopedFetch(input, init, requested);
+  };
+  async function scopedFetch(input, init, requested) {
     const requestTimeline = quietTimeline;
     let graphqlResponse = null;
     if (requested?.origin === 'https://gql.twitch.tv' && requested.pathname === '/gql' && !markedSegments.has(requested.href) && !deniedSegments.has(requested.href) && !requestTimeline?.entries.has(requested.href)) {
@@ -454,4 +460,4 @@
     } finally {
       if (playbackTracked) traffic('playback', playbackSize, playbackEstimated);
     }
-  };
+  }

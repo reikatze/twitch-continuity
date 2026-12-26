@@ -6,10 +6,14 @@ function createOverlayPreference(storage) {
     size: pair(v?.size, 'width', 'height', 1),
     minimized: v?.minimized === true
   });
-  const defaults = Object.freeze({color: '#18181b', opacity: 76});
+  const defaults = Object.freeze({color: '#18181b', opacity: 76, borderColor: '#9147ff', showProjectUrl: true, workingLeds: true});
+  const validColor = (v, fallback) => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : fallback;
   const appearance = v => ({
-    color: typeof v?.color === 'string' && /^#[0-9a-f]{6}$/i.test(v.color) ? v.color.toLowerCase() : defaults.color,
-    opacity: Number.isFinite(v?.opacity) && v.opacity >= 0 && v.opacity <= 100 ? Math.round(v.opacity) : defaults.opacity
+    color: validColor(v?.color, defaults.color),
+    opacity: Number.isFinite(v?.opacity) && v.opacity >= 0 && v.opacity <= 100 ? Math.round(v.opacity) : defaults.opacity,
+    borderColor: validColor(v?.borderColor, defaults.borderColor),
+    showProjectUrl: typeof v?.showProjectUrl === 'boolean' ? v.showProjectUrl : defaults.showProjectUrl,
+    workingLeds: typeof v?.workingLeds === 'boolean' ? v.workingLeds : defaults.workingLeds
   });
   let value = {visible: true, hint: true, ...layout(null), appearance: appearance(null)};
   try {
@@ -108,7 +112,7 @@ function createOverlayLayout(node, body, grip, minButton, resetButton, leftGrip,
   function apply() {
     const layout = preference.layout, v = view(), size = sizeFor(layout, v);
     body.style.display = layout.minimized ? 'none' : 'block';
-    leftGrip.style.display = rightGrip.style.display = layout.minimized ? 'none' : 'inline-flex';
+    leftGrip.style.display = rightGrip.style.display = layout.minimized ? 'none' : 'block';
     minButton.textContent = layout.minimized ? '+' : '−';
     minButton.title = layout.minimized ? 'Restore overlay' : 'Minimize overlay';
     minButton.setAttribute('aria-label', minButton.title);

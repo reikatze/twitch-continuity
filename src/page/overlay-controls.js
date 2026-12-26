@@ -3,6 +3,7 @@ function togglePanel() {
     overlayPreference.setVisible(false);
     for (const[id, entry]of overlaySections) overlayOpen.set(id, entry.details.open);
     if (catalogDetails) catalogOpen = catalogDetails.open;
+    panelLayout?.setWorking?.(false);
     panel.remove();
     overlaySections.clear();
     panel = panelText = panelLayout = catalogDetails = catalogSummary = catalogText = null;
@@ -35,7 +36,58 @@ function togglePanel() {
   });
   panel.setAttribute('aria-label', 'Twitch Continuity diagnostics');
   const overlayNode = panel;
-  function applyAppearance({color, opacity}) {
+  const ledLayer = document.createElement('div'), projectLink = document.createElement('a');
+  ledLayer.setAttribute('aria-hidden', 'true');
+  Object.assign(ledLayer.style, {
+    position: 'absolute', inset: '0', borderRadius: 'inherit', overflow: 'hidden',
+    pointerEvents: 'none', zIndex: '1', display: 'none'
+  });
+  overlayNode.append(ledLayer);
+  let ledsEnabled = true, working = false, ledsRunning = false, ledAnimations = [];
+  const leds = [];
+  function setWorking(active) {
+    working = !!active;
+    const next = working && ledsEnabled && !document.hidden;
+    if (next === ledsRunning) return;
+    ledsRunning = next;
+    for (const animation of ledAnimations) animation.cancel();
+    ledAnimations = [];
+    ledLayer.style.display = next ? 'block' : 'none';
+    if (!next) return;
+    const motion = typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('offset-path', 'inset(1.5px round 6px)');
+    const reduced = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const duration = 4200, count = 4;
+    for (let i = 0; i < count; i++) {
+      let dot = leds[i];
+      if (!dot) {
+        dot = document.createElement('span');
+        Object.assign(dot.style, {
+          position: 'absolute', width: '3px', height: '3px', borderRadius: '50%',
+          backgroundColor: 'var(--tc-overlay-led)', pointerEvents: 'none'
+        });
+        ledLayer.append(dot);
+        leds.push(dot);
+      }
+      const style = dot.style;
+      // Motion paths follow the current containing box even after a resize.
+      // Older motion-path implementations fall back to stationary corner dots.
+      style.offsetPath = motion ? 'inset(1.5px round 6px)' : 'none';
+      style.offsetAnchor = 'center';
+      style.left = motion ? '0' : i === 0 || i === 3 ? '6px' : 'auto';
+      style.right = !motion && (i === 1 || i === 2) ? '6px' : 'auto';
+      style.top = motion ? '0' : i < 2 ? '1px' : 'auto';
+      style.bottom = !motion && i >= 2 ? '1px' : 'auto';
+      style.offsetDistance = (i * 100 / count) + '%';
+      if (motion && !reduced && typeof dot.animate === 'function') {
+        try {
+          ledAnimations.push(dot.animate([{offsetDistance: '0%'}, {offsetDistance: '100%'}], {
+            duration, iterations: Infinity, easing: 'linear', delay: -i * duration / count
+          }));
+        } catch {}
+      }
+    }
+  }
+  function applyAppearance({color, opacity, borderColor, showProjectUrl, workingLeds}) {
     const rgb = [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16));
     const linear = rgb.map(value => {
       const c = value / 255;
@@ -47,10 +99,20 @@ function togglePanel() {
     const style = overlayNode.style;
     style.backgroundColor = 'rgba(' + rgb.join(',') + ',' + opacity / 100 + ')';
     style.color = foreground;
+    style.borderColor = borderColor;
+    style.setProperty('--tc-overlay-accent', borderColor);
+    const borderRgb = [1, 3, 5].map(i => parseInt(borderColor.slice(i, i + 2), 16));
+    style.setProperty('--tc-overlay-led', 'rgb(' + borderRgb.map(value => Math.round(value + (255 - value) * .25)).join(',') + ')');
     style.setProperty('--tc-overlay-muted', midTone ? foreground : light ? '#292631' : '#d0cbd6');
     style.setProperty('--tc-overlay-divider', light ? 'rgba(17,17,20,.26)' : 'rgba(239,239,241,.24)');
     style.setProperty('--tc-overlay-link', midTone ? foreground : light ? '#382162' : '#d9c2ff');
-    style.setProperty('--tc-overlay-grip', midTone ? foreground : light ? '#382162' : '#c6aedf');
+    const linkDisplay = showProjectUrl ? 'block' : 'none';
+    if (projectLink.style.display !== linkDisplay) {
+      projectLink.style.display = linkDisplay;
+      overlayWidth();
+    }
+    ledsEnabled = workingLeds;
+    setWorking(working);
   }
   function makeText(margin) {
     const pre = document.createElement('pre');
@@ -111,7 +173,7 @@ function togglePanel() {
     if (fn) b.addEventListener('click', fn);
     return b;
   }
-  const resetButton = logButton('Reset Overlay'), minButton = logButton('−');
+  const resetButton = logButton('Reset Position'), minButton = logButton('−');
   resetButton.title = 'Restore default overlay size and position';
   resetButton.setAttribute('aria-label', resetButton.title);
   minButton.setAttribute('aria-controls', body.id);
@@ -130,7 +192,7 @@ function togglePanel() {
     refreshOverlayNow();
   }), logButton('Clear event log', () => {
     debugLog.clear();
-    logNotice = 'Event log cleared (summaries retained)';
+    logNotice = '';
     refreshOverlayNow();
   }));
   body.append(actions);
@@ -282,25 +344,37 @@ function togglePanel() {
   appearanceHeading.textContent = 'Overlay appearance';
   Object.assign(appearanceHeading.style, {fontWeight: 'bold', marginTop: '10px'});
   options.append(appearanceHeading);
-  const colorInput = document.createElement('input');
-  colorInput.type = 'color';
-  Object.assign(colorInput.style, {
-    width: '42px', height: '24px', padding: '2px', boxSizing: 'border-box', cursor: 'pointer',
-    background: '#25232c', border: '1px solid #777', borderRadius: '4px'
-  });
-  optionRow('Background color').label.append(colorInput);
+  function appearanceColor(label) {
+    const input = document.createElement('input');
+    input.type = 'color';
+    Object.assign(input.style, {
+      width: '42px', height: '24px', padding: '2px', boxSizing: 'border-box', cursor: 'pointer',
+      background: '#25232c', border: '1px solid #777', borderRadius: '4px'
+    });
+    optionRow(label).label.append(input);
+    return input;
+  }
+  const colorInput = appearanceColor('Background color'), borderInput = appearanceColor('Border color');
   const opacityInput = document.createElement('input'), opacityValue = document.createElement('span');
   opacityInput.type = 'range';
   opacityInput.min = '0';
   opacityInput.max = '100';
   opacityInput.step = '1';
-  Object.assign(opacityInput.style, {width: '115px', minWidth: '40px', maxWidth: '100%', margin: '0', accentColor: '#9147ff', cursor: 'pointer'});
+  Object.assign(opacityInput.style, {width: '115px', minWidth: '40px', maxWidth: '100%', margin: '0', accentColor: 'var(--tc-overlay-accent)', cursor: 'pointer'});
   Object.assign(opacityValue.style, {minWidth: '4ch', textAlign: 'right', fontVariantNumeric: 'tabular-nums'});
   opacityValue.setAttribute('aria-hidden', 'true');
   const opacityControls = document.createElement('span');
   Object.assign(opacityControls.style, {display: 'inline-flex', alignItems: 'center', gap: '5px', maxWidth: '100%'});
   opacityControls.append(opacityInput, opacityValue);
   optionRow('Background opacity').label.append(opacityControls);
+  function appearanceToggle(label) {
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    Object.assign(input.style, {margin: '0', width: '16px', height: '16px', accentColor: 'var(--tc-overlay-accent)', cursor: 'pointer'});
+    optionRow(label).label.append(input);
+    return input;
+  }
+  const urlInput = appearanceToggle('Show project URL'), ledsInput = appearanceToggle('Working LEDs');
   const appearanceNotice = makeText('4px 0 0');
   appearanceNotice.setAttribute('role', 'status');
   function displayOpacity() {
@@ -311,11 +385,17 @@ function togglePanel() {
     const appearance = overlayPreference.appearance;
     colorInput.value = appearance.color;
     opacityInput.value = String(appearance.opacity);
+    borderInput.value = appearance.borderColor;
+    urlInput.checked = appearance.showProjectUrl;
+    ledsInput.checked = appearance.workingLeds;
     displayOpacity();
     applyAppearance(appearance);
   }
   function previewAppearance() {
-    const appearance = {color: colorInput.value, opacity: Number(opacityInput.value)};
+    const appearance = {
+      color: colorInput.value, opacity: Number(opacityInput.value), borderColor: borderInput.value,
+      showProjectUrl: urlInput.checked, workingLeds: ledsInput.checked
+    };
     displayOpacity();
     applyAppearance(appearance);
     return appearance;
@@ -324,10 +404,11 @@ function togglePanel() {
     const saved = overlayPreference.setAppearance(previewAppearance());
     appearanceNotice.textContent = saved ? '' : 'Appearance changed for this page only; site storage unavailable.';
   }
-  for (const input of[colorInput, opacityInput]) {
+  for (const input of[colorInput, borderInput, opacityInput]) {
     input.addEventListener('input', previewAppearance);
     input.addEventListener('change', commitAppearance);
   }
+  for (const input of[urlInput, ledsInput]) input.addEventListener('change', commitAppearance);
   const resetAppearanceButton = logButton('Reset appearance', () => {
     const saved = overlayPreference.resetAppearance();
     syncAppearance();
@@ -335,65 +416,49 @@ function togglePanel() {
   });
   resetAppearanceButton.style.marginTop = '6px';
   options.append(resetAppearanceButton, appearanceNotice);
-  syncAppearance();
-  const footer = document.createElement('div');
-  Object.assign(footer.style, {
-    display: 'flex',
-    alignItems: 'flex-end',
-    gap: '4px',
-    minWidth: '0',
-    flex: '0 0 auto',
-    marginTop: '4px'
-  });
-  function resizeGrip(label, title, cursor) {
-    const b = logButton(label);
+  function resizeGrip(side, title, cursor) {
+    const b = document.createElement('button');
+    b.type = 'button';
     b.title = title;
     b.setAttribute('aria-label', title + '; use arrow keys');
     Object.assign(b.style, {
-      background: 'transparent',
-      border: '0',
-      padding: '0 2px',
-      color: 'var(--tc-overlay-grip)',
-      cursor,
-      touchAction: 'none',
-      userSelect: 'none',
-      display: 'inline-flex',
-      alignItems: 'center',
-      justifyContent: 'center',
-      flex: '0 0 20px',
-      boxSizing: 'border-box',
-      lineHeight: '1',
-      width: '20px',
-      height: '15px'
+      position: 'absolute', bottom: '0', [side]: '0',
+      width: '20px', height: '11px', zIndex: '2', boxSizing: 'border-box',
+      appearance: 'none', background: 'transparent', border: '0', padding: '0',
+      outlineOffset: '-2px', cursor, touchAction: 'none', userSelect: 'none'
     });
     return b;
   }
-  const leftGrip = resizeGrip('◣', 'Resize overlay from bottom left', 'nesw-resize'), rightGrip = resizeGrip('◢', 'Resize overlay from bottom right', 'nwse-resize');
-  const projectLink = document.createElement('a');
+  const leftGrip = resizeGrip('left', 'Resize overlay from bottom left', 'nesw-resize'), rightGrip = resizeGrip('right', 'Resize overlay from bottom right', 'nwse-resize');
   projectLink.href = 'https://github.com/reikatze/twitch-continuity';
   projectLink.textContent = projectLink.href;
   projectLink.target = '_blank';
   projectLink.rel = 'noopener noreferrer';
   Object.assign(projectLink.style, {
     display: 'block',
-    flex: '1 1 0',
+    flex: '0 0 auto',
+    marginTop: '4px',
     minWidth: '0',
     color: 'var(--tc-overlay-link)',
     font: '11px/1.3 system-ui, sans-serif',
-    textAlign: 'center',
+    textAlign: 'left',
     textDecoration: 'underline',
     whiteSpace: 'normal',
     overflowWrap: 'anywhere'
   });
-  footer.append(leftGrip, projectLink, rightGrip);
-  panel.append(footer);
+  panel.append(projectLink, leftGrip, rightGrip);
+  syncAppearance();
   document.documentElement.append(panel);
   panelLayout = createOverlayLayout(panel, body, panelText, minButton, resetButton, leftGrip, rightGrip, overlayPreference, () => [...overlaySections.values()].some(e => e.details.open), refreshOverlayNow);
+  panelLayout.setWorking = setWorking;
   overlayWidth();
   refreshOverlayNow();
   overlayWidth();
 }
 window.addEventListener('resize', () => panelLayout?.apply());
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) panelLayout?.setWorking?.(false);
+});
 window.addEventListener('keydown', e => {
   if (e.altKey && e.shiftKey && e.code === 'KeyL') {
     e.preventDefault();

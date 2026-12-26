@@ -1,4 +1,10 @@
 const report = (event, origin = 'page', at) => {
+  if (event?.sweepStarted || event?.sweepFinished || event?.sweepCancelled || event?.routeEvent === 'direct-backup-checking' || event?.routeEvent === 'direct-backup-ready' || event?.routeEvent === 'direct-backup-exhausted') {
+    try {
+      if (typeof noteOverlaySearch === 'function') noteOverlaySearch(event, origin);
+    } catch {}
+    if (event.sweepCancelled) return;
+  }
   if (event?.performanceCounters === true) {
     receivePerformance(event);
     return;

@@ -96,8 +96,8 @@ async function setup(config={},context={}){
   assert.equal(g.event('direct-backup-ready').length,0);assert.equal(g.event('failed').length,0);
   console.log('PASS: changing visibility or route cancels in-flight direct recovery without obsolete route promotion');
  }
- async function setupPass(config={}){
-  const f=fixture(true,{},false,config);await f.read(ROOT);await f.read(anchor.url);
+ async function setupPass(config={},nativePinned=true,overrides={}){
+  const f=fixture(nativePinned,overrides,false,config);await f.read(ROOT);await f.read(anchor.url);
   f.advance(4000);policy(f,{hidden:true,preserve:true});
   for(const b of choices)f.body.set(b.url,media(102,4000,true));
   f.body.set(independent.url,media(102,4000));
@@ -154,6 +154,75 @@ async function setup(config={},context={}){
   assert.equal(j.event('background-pass-ended').length,1);assert.equal(j.event('direct-backup-ready').length,0);
   console.log('PASS: verified tail or clean current playlist cancels pending optional independent promotion');
  }
+ {
+  // A backup that enters a marked pass must acquire new independent sessions,
+  // even when the original standby shortlist is empty or expired.
+  const oldNative={...anchor,url:BASE+'old-native.m3u8',tokenRef:'original-token',singleMaster:anchor.singleMaster.replace(anchor.url,BASE+'old-native.m3u8')};
+  const f=await setupPass({},false,{nativeOriginal:oldNative,nativeOriginalVariants:[oldNative],nativeUrl:oldNative.url,standbys:[]});
+  f.body.set(oldNative.url,media(103,6000,true));
+  await f.read(anchor.url);await wait(60);
+  const ready=f.event('direct-backup-ready').at(-1);assert(ready,JSON.stringify(f.events.filter(e=>e.routeEvent)));
+  assert.equal(ready.kind,'optional');assert.equal(ready.candidate.nativeOriginal.url,oldNative.url);
+  assert.equal(ready.candidate.nativeUrl,oldNative.url);assert.equal(ready.candidate.variant,independent.url);
+  assert.equal(new Set(f.requests.filter(([u])=>u.includes('gql.twitch.tv')).map(([,o])=>JSON.parse(o.body).variables.playerType)).size,4);
+  assert.equal(f.event('failed').length,0);
+  console.log('PASS: marked independent route acquires all primary sources in parallel and preserves the original native reference');
+ }
+ {
+  const f=await setupPass({},false,{standbys:[]});
+  for(let i=0;i<7;i++){
+   if(i){f.advance(5000);policy(f,{pass:true});}
+   const offset=f.now()-start;
+   for(const b of choices)f.body.set(b.url,media(103+i*3,offset,true));
+   f.body.set(independent.url,media(103+i*3,offset,true));
+   await f.read(anchor.url);await wait(40);
+  }
+  const rounds=f.event('pass-recovery-checking');
+  assert.equal(rounds.length,7);
+  assert.deepEqual(rounds.map(e=>e.reduced),[false,false,false,true,true,false,true]);
+  assert(f.events.some(e=>e.sourceRetry&&e.kind==='pass-catalog'&&e.failureStreak>=2&&e.penaltyPoints>0));
+  assert(f.events.some(e=>e.sourcePriority&&e.kind==='ranking-update'&&!e.order.startsWith('embed')));
+  assert(f.events.some(e=>e.sourceRetry&&e.kind==='pass-independent'&&e.clean===false));
+  assert(f.event('pass-independent-deferred').some(e=>e.reason.includes('cadence')));
+  assert.equal(f.event('direct-backup-ready').length,0);
+  assert.equal(f.event('failed').length,0);
+  console.log('PASS: repeated marked recovery lowers probe fanout, refreshes ranking and retains periodic full coverage');
+ }
+ {
+  const original={...anchor,url:BASE+'native-fresh.m3u8',tokenRef:'original-token',singleMaster:anchor.singleMaster.replace(anchor.url,BASE+'native-fresh.m3u8')};
+  const f=await setupPass({},false,{nativeOriginal:original,nativeOriginalVariants:[original],nativeUrl:original.url,standbys:[],returnAfter:start+60000});
+  f.body.set(original.url,media(100,0));f.body.set(independent.url,media(103,6000,true));
+  await f.read(anchor.url);await wait(50);
+  assert.equal(f.event('pass-native-ready').length,0,'requires advancing verification');
+  f.advance(5000);policy(f,{pass:true});
+  for(const b of choices)f.body.set(b.url,media(106,11000,true));
+  f.body.set(original.url,media(102,5000));
+  f.body.set(independent.url,media(106,11000,true));
+  await f.read(anchor.url);await wait(50);
+  assert.equal(f.event('pass-native-ready').length,1,JSON.stringify(f.events.filter(e=>e.nativeMonitor||e.routeEvent==='pass-native-ready')));
+  assert.equal(f.event('pass-native-ready')[0].candidate.variant,original.url);
+  assert(f.events.some(e=>e.nativeMonitor&&e.edgeLagSeconds===6&&e.result==='Verified advancing native'));
+  assert.equal(f.event('direct-backup-ready').length,0);
+  console.log('PASS: suppressed foreground permits a fresh advancing native source six seconds behind despite normal return cooldown');
+ }
+ {
+  const original={...anchor,url:BASE+'native-parallel.m3u8',tokenRef:'original-token',singleMaster:anchor.singleMaster.replace(anchor.url,BASE+'native-parallel.m3u8')};
+  const f=await setupPass({tokenDelay:80},false,{nativeOriginal:original,nativeOriginalVariants:[original],nativeUrl:original.url,standbys:[]});
+  f.body.set(original.url,media(100,0));f.body.set(independent.url,media(103,6000,true));
+  await f.read(anchor.url);await wait(160);
+  f.advance(13000);policy(f,{pass:true});
+  for(const b of choices)f.body.set(b.url,media(110,19000,true));
+  f.body.set(original.url,media(107,13000));f.body.set(independent.url,media(110,19000));
+  const before=f.requests.length;
+  await f.read(anchor.url);await wait(25);
+  assert(f.requests.slice(before).some(([u])=>u===original.url),'native verification starts before slower token acquisition completes');
+  assert(f.requests.slice(before).some(([u])=>u.includes('gql.twitch.tv')),'independent acquisition is in flight in the same round');
+  await wait(160);
+  assert.equal(f.event('pass-native-ready').length+f.event('direct-backup-ready').length,1,'only one candidate may be promoted per recovery round');
+  assert.equal(f.event('pass-native-ready').length,1);
+  assert(f.event('direct-backup-exhausted').some(e=>e.outcome==='obsolete'));
+  console.log('PASS: concurrent native and independent verification can select only one candidate');
+ }
 })().catch(e=>{console.error(e);process.exitCode=1;});
 {
  const handler=code.slice(findAnchor(code, 'function handleRouteEvent('),findAnchor(code, '\ninstall(window,report'));
@@ -170,7 +239,7 @@ async function setup(config={},context={}){
  pip=false;handleRouteEvent({...good,candidate:{...good.candidate,tokenRef:'t'}});assert.equal(resets,0);assert.equal(fallbacks,4);
  handleRouteEvent(good);assert.equal(resets,1);assert.equal(routeState.current.id,6);assert.equal(routeState.current.nativePinned,false);assert.equal(routeState.current.directBackup,true);assert.equal(performanceTotals.directBackupSwitches,1);
  assert(routeState.current.returnAfter>Date.now());handleRouteEvent(good);assert.equal(resets,1);
- routeState.current={...old,id:6,recovering:false,backgroundPass:true};
+ routeState.current={...old,id:6,nativePinned:false,recovering:false,backgroundPass:true};
  const optional={...good,id:6,kind:'optional'};
  commitPass=false;handleRouteEvent(optional);assert.equal(resets,1);assert.equal(fallbacks,4);
  commitPass=true;handleRouteEvent({...optional,verifiedAt:Date.now()-3000});assert.equal(resets,1);assert.equal(fallbacks,4);

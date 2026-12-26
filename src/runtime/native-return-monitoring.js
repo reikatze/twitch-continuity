@@ -7,7 +7,7 @@
     monitorBusy = false,
     upgradeAt = 0;
   const nativeReturnMaintenanceMs = 30000;
-  let nativeReturnThrottle = null, monitorGeneration = 0, monitorController = null;
+  let nativeReturnThrottle = null, monitorGeneration = 0, monitorController = null, nativeMonitorOptionalId = null;
 
   function healthyBackgroundReturn(route) {
     if (!route || routeBound !== route.id || route.nativePinned || !route.playing || route.backgroundHeld || route.backgroundPass || backgroundPassId === route.id || route.recovering || route.stagnant || route.qualitySwitch || route.qualityRestoring || catalogBinding?.recovering || routedProgress?.id === route.id && routedProgress.stagnant) return false;
@@ -19,6 +19,7 @@
     monitorGeneration++;
     monitorController?.abort();
     monitorController = null;
+    nativeMonitorOptionalId = null;
     monitorBusy = false;
   }
 

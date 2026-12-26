@@ -27,7 +27,7 @@ const report = (event, origin = 'page', at) => {
   } catch {}
   if (event?.sourcePriority && event.channel?.toLowerCase() === currentChannel()) {
     priorityChannel = currentChannel();
-    priorityKind = event.kind || '';
+    if (event.kind !== 'ranking-update') priorityKind = event.kind || '';
     preferredSource = event.type || 'embed';
     adaptiveOrder = event.order || preferredSource;
   }
@@ -100,7 +100,7 @@ const report = (event, origin = 'page', at) => {
   if (event?.sweepFinished) {
     if (event.channel.toLowerCase() !== currentChannel()) return;
     trackContinuity('search-finished', event, event.channel);
-    lastSweep = (event.kind === 'preferred' ? 'Preferred: ' : 'Full: ') + event.checked + '/' + event.total + ' checked; ' + event.continuityFound + ' with Continuity markers; ' + event.failures + ' other rejections; ' + event.selected;
+    lastSweep = (event.reduced ? 'Reduced: ' : event.kind === 'preferred' ? 'Preferred: ' : 'Full: ') + event.checked + '/' + event.total + ' checked; ' + event.continuityFound + ' with Continuity markers; ' + event.failures + ' other rejections; ' + event.selected;
     return;
   }
   if (event?.probeReset) {
@@ -191,7 +191,7 @@ const report = (event, origin = 'page', at) => {
     if (typeof idleSearchCoordinator !== 'undefined') idleSearchCoordinator.stop('Player playlist activity resumed');
     if (event.playback !== 'native-continuity' && typeof cooldownQueue !== 'undefined') cooldownQueue.check();
     if (typeof signalMonitor === 'function') signalMonitor(old?.kind !== event.playback);
-    if (event.playback === 'native-continuity') trackContinuity('continuity-event', {\u0070\u0072\u0065Roll}, channel); else if (event.playback === 'clean') trackContinuity('native-clean', {}, channel);
+    if (event.playback === 'native-continuity') trackContinuity('continuity-event', {\u0070\u0072\u0065Roll}, channel); else if (event.playback === 'clean') trackContinuity('native-clean', {nativeHeight: event.nativeHeight}, channel);
     if (event.playback === 'native-continuity' && channel === currentChannel()) protect(mainVideo(), channel, performance.now());
   }
   if (event.replaced === true && typeof event.channel === 'string') {

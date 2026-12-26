@@ -16,7 +16,10 @@ function createContinuityTracker(clock = () => Date.now(), limit = 100) {
       viewingState: b.endedAt !== undefined ? 'Event ended' : quietAt !== null ? 'Suppressed' : b.quietTailActive ? 'Restored (verified clean tail)' : 'Not suppressed',
       durationSeconds: seconds((b.endedAt ?? now) - b.startedAt),
       quietSeconds: seconds(quietMs + (quietAt === null ? 0 : now - quietAt)),
-      timeToFirstBackupSeconds: b.firstBackupAt === null ? null : seconds(b.firstBackupAt - b.startedAt)
+      timeToFirstBackupSeconds: b.firstBackupAt === null ? null : seconds(b.firstBackupAt - b.startedAt),
+      timeToFirstBackupRoutedSeconds: b.firstBackupAt === null ? null : seconds(b.firstBackupAt - b.startedAt),
+      timeToFirstBackupRenderedSeconds: b.firstBackupRenderedAt === null ? null : seconds(b.firstBackupRenderedAt - b.startedAt),
+      timeToFirstBackupUnsuppressedSeconds: b.firstBackupViewingAt === null ? null : seconds(b.firstBackupViewingAt - b.startedAt)
     };
   }
   function finish(reason) {
@@ -52,12 +55,14 @@ function createContinuityTracker(clock = () => Date.now(), limit = 100) {
         searchRounds: 0,
         fullRounds: 0,
         preferredRounds: 0,
+        reducedRounds: 0,
         checked: 0,
         continuityFound: 0,
         otherRejections: 0,
         passRecovery: {
           rounds: 0,
           unavailable: 0,
+          reducedRounds: 0,
           catalogChecked: 0,
           catalogMarked: 0,
           catalogVerified: 0,
@@ -95,6 +100,10 @@ function createContinuityTracker(clock = () => Date.now(), limit = 100) {
         nativeHeight: 0,
         renderedHeight: 0,
         firstBackupAt: null,
+        firstBackupRenderedAt: null,
+        firstBackupViewingAt: null,
+        firstBackupRenderedHeight: null,
+        lastBackupRenderedHeight: null,
         quietAt: null,
         quietMs: 0,
         nativeReady: false,
@@ -113,7 +122,7 @@ function createContinuityTracker(clock = () => Date.now(), limit = 100) {
     }
     if (!active || active.channel !== channel) return;
     const b = active, p = b.passRecovery;
-    if (name === 'pass-recovery-checking') p.rounds++;
+    if (name === 'pass-recovery-checking') {p.rounds++; if (data.reduced) p.reducedRounds++;}
     if (name === 'pass-recovery-unavailable') p.unavailable++;
     if (name === 'pass-catalog-check') {
       if (data.outcome === 'not-checked') p.catalogNotChecked++; else {
@@ -139,6 +148,7 @@ function createContinuityTracker(clock = () => Date.now(), limit = 100) {
     if (name === 'search-start') {
       b.searchRounds++;
       if (data.kind === 'preferred') b.preferredRounds++; else b.fullRounds++;
+      if (data.reduced) b.reducedRounds++;
     }
     if (name === 'search-finished') {
       b.checked += Number(data.checked) || 0;
@@ -151,13 +161,14 @@ function createContinuityTracker(clock = () => Date.now(), limit = 100) {
         fullRounds: 0,
         preferredRounds: 0,
         standbyRounds: 0,
+        optionalRounds: 0,
         cleanRounds: 0,
         failedRounds: 0,
         checked: 0,
         routeLosses: 0
       };
       if (data.kind === 'route-loss') item.routeLosses++; else {
-        if (data.kind === 'preferred') item.preferredRounds++; else if (data.kind === 'standby') item.standbyRounds++; else item.fullRounds++;
+        if (data.kind === 'preferred') item.preferredRounds++; else if (data.kind === 'standby') item.standbyRounds++; else if (data.kind?.startsWith('pass-')) item.optionalRounds++; else item.fullRounds++;
         item.checked += Number(data.checked) || 0;
         if (data.clean === true) item.cleanRounds++; else item.failedRounds++;
       }
@@ -182,6 +193,14 @@ function createContinuityTracker(clock = () => Date.now(), limit = 100) {
         b.lastLossSource = null;
       }
     }
+    if (name === 'backup-rendered') {
+      b.firstBackupRenderedAt ??= now;
+      if (Number(data.height) > 0) {
+        b.firstBackupRenderedHeight ??= Number(data.height);
+        b.lastBackupRenderedHeight = Number(data.height);
+      }
+      if (data.viewing) b.firstBackupViewingAt ??= now;
+    }
     if (name === 'marked-continuity') {
       b.markedContinuityRequests++;
       if (/^HTTP 2\d\d$/.test(data.result || '')) b.markedContinuityHttpSuccess++;
@@ -197,6 +216,8 @@ function createContinuityTracker(clock = () => Date.now(), limit = 100) {
       if (b.quietAt === null) finish('Verified native');
     }
     if (name === 'quiet-release') {
+      if (data.verifiedProgress && data.playback === 'backup') b.firstBackupViewingAt ??= now;
+      if (data.verifiedProgress && data.playback === 'clean' && Number(data.renderedHeight) > 0) b.renderedHeight = Number(data.renderedHeight);
       if (b.quietAt !== null) {
         b.quietMs += Math.max(0, now - b.quietAt);
         b.quietAt = null;

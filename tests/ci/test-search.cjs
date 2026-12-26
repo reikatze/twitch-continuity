@@ -9,7 +9,7 @@ const root='https://usher.ttvnw.net/api/channel/hls/test.m3u8',base='https://vid
 const media=marked=>'#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:100\n#EXT-X-PROGRAM-DATE-TIME:2026-12-21T06:00:00Z\n'+(marked?'#EXT-X-DATERANGE:ID="\x73\x74\x69\x74\x63\x68\x65\x64-\x61\x64-PRIVATE_MARKER"\n':'')+Array.from({length:6},(_,i)=>'#EXTINF:2,live\n'+(100+i)+'.ts\n').join('');
 const url=t=>base+t+'.m3u8?secret=PRIVATE_URL';
 const master=t=>'#EXTM3U\n'+[1080,720,360,160].map(h=>'#EXT-X-STREAM-INF:BANDWIDTH='+h*1000+',RESOLUTION='+Math.round(h*16/9)+'x'+h+',CODECS="avc1.640028,mp4a.40.2",FRAME-RATE=30\n'+url(t+'-'+h)+'\n').join('');
-function fixture(clean){
+function fixture(clean,logging=null){
  const events=[],requests=[],requestOptions=[],state={current:null},log=create();let good=clean,slow=new Set(),advance=0;
  const scope={location:{href:'https://www.twitch.tv/test'},MediaSource:{isTypeSupported:()=>true},fetch:async(u,opts)=>{
   u=String(u);requests.push(u);requestOptions.push(opts);
@@ -19,7 +19,7 @@ function fixture(clean){
   if(slow.has(t))await new Promise((res,rej)=>{const timer=setTimeout(res,1600);opts?.signal?.addEventListener('abort',()=>{clearTimeout(timer);rej(new Error('Aborted'));},{once:true});});
   return new Response(media(!good(t)).replace("SEQUENCE:100","SEQUENCE:"+(100+advance)).replace("2026-12-21T06:00:00Z",new Date(Date.parse("2026-12-21T06:00:00Z")+advance*2000).toISOString()));
  }};
- install(scope,e=>{events.push(e);log.record(e,'worker-1');},144,null,false,true,state);
+ install(scope,e=>{events.push(e);log.record(e,'worker-1');},144,null,false,true,state,true,logging);
  return {events,requests,requestOptions,state,log,scope,advance:n=>{advance=n;},setClean:x=>{good=x;},setSlow:x=>{slow=new Set(x);},master:async g=>await(await scope.fetch(root+'?generation='+g)).text()};
 }
 async function rotation(){
@@ -52,6 +52,42 @@ async function priorityAfterLoss(){
  f.setClean(()=>false);now+=2500;await read();
  assert.equal(f.events.filter(e=>e.sweepStarted&&e.lossPriority).length,3);
  console.log('PASS: actual loss-priority burst gives three full sweeps, while retaining ordinary cadence and normal rotation afterward');
+}
+async function sustainedSearch(){
+ const f=fixture(()=>false,{mode:'adaptive'});await f.master(1);
+ const read=()=>f.scope.fetch(url('native-1-1080'));
+ await read();now+=7000;await read();now+=7000;await read();
+ const first=f.events.filter(e=>e.sweepFinished);
+ assert.equal(first.length,3);assert(first.every(e=>e.kind==='full'&&e.checked===e.continuityFound));
+ assert.equal(first[0].immediate,true);
+ now+=2500;await read();
+ const reduced=f.events.filter(e=>e.sweepFinished).at(-1);
+ assert.equal(reduced.reduced,true);assert.equal(reduced.kind,'preferred');
+ assert(reduced.checked>2&&reduced.checked<=10&&reduced.checked<first[0].checked);
+ assert(!f.events.some(e=>e.probeResult&&e.outcome==='Checking media'),'adaptive progress is consolidated');
+ assert(f.events.some(e=>e.probeStarted>1&&e.aggregate));
+ const tokens=()=>f.requests.filter(u=>u.includes('gql.twitch.tv')).length;
+ const before=tokens();now+=10000;await read();
+ const periodic=f.events.filter(e=>e.sweepFinished).at(-1);
+ assert.equal(periodic.kind,'full');assert.equal(periodic.reduced,false);
+ assert(tokens()-before>=1&&tokens()-before<4,'selective refresh does not renew every catalog simultaneously');
+ now+=2500;f.setClean(t=>t.startsWith('popout'));await read();
+ assert(f.events.some(e=>e.routeCandidate&&e.type==='popout'),'a clean sampled source still routes promptly');
+ console.log('PASS: all-marked full sweeps reduce parallel fanout, preserve periodic full coverage, selectively refresh masters and consolidate adaptive progress');
+}
+async function rapidStandby(cleanOnRecheck){
+ const f=fixture(t=>!t.startsWith('native'));await f.master(1);await f.scope.fetch(url('native-1-1080'));
+ const c=f.events.find(e=>e.routeCandidate);assert(c&&c.standbys.length);
+ f.state.current={...c,id:99,playbackConfirmed:true};await f.master(2);
+ const next=c.standbys[0], name=new URL(next.variant).pathname.split('/').at(-1).replace('.m3u8','');
+ let checks=0;f.setClean(t=>t===name&&(++checks===1||cleanOnRecheck));
+ now+=1000;await f.scope.fetch(c.variant);
+ assert(f.events.some(e=>e.standbyCheck&&e.wave===3),'rapid loss requires additional fresh verification');
+ const ready=f.events.find(e=>e.routeEvent==='standby-ready');
+ assert.equal(!!ready,cleanOnRecheck);
+ if(ready)assert.equal(ready.candidate.variant,next.variant);
+ assert(checks>=2);
+ console.log('PASS: rapid standby loss rechecks candidate within shared deadline; '+(cleanOnRecheck?'clean candidate accepted':'newly marked candidate rejected'));
 }
 async function secondWave(slowFirst=false){
  const f=fixture(t=>!t.startsWith('native'));await f.master(1);await f.scope.fetch(url('native-1-1080'));
@@ -152,7 +188,7 @@ async function discoveryCatalog(){
  assert(f.events.some(e=>e.routeEvent==='catalog-ready'&&e.id===51&&e.count>=3));
  console.log('PASS: real backup discovery retains only the selected original source master group, and fresh reset exposes multiple verified choices');
 }
-(async()=>{await discoveryCatalog();await idleRediscovery();await routedIdle();await cancellationRound();await rotation();await priorityAfterLoss();await secondWave();await secondWave(true);console.log('PASS: rotating quick searches discover Popout early, temporary failure penalty resets on native clean, full sweep coverage, fifth/sixth standby checks and bounded shared deadline');})().catch(e=>{console.error(e);process.exitCode=1;});
+(async()=>{await discoveryCatalog();await idleRediscovery();await routedIdle();await cancellationRound();await rotation();await priorityAfterLoss();await sustainedSearch();await rapidStandby(true);await rapidStandby(false);await secondWave();await secondWave(true);console.log('PASS: rotating quick searches discover Popout early, temporary failure penalty resets on native clean, full sweep coverage, fifth/sixth standby checks and bounded shared deadline');})().catch(e=>{console.error(e);process.exitCode=1;});
 
 {
  const t=tracker(()=>now);
@@ -166,4 +202,14 @@ async function discoveryCatalog(){
  t.observe('continuity-event','channel-1',{roll:'\x70\x72\x65\x2d\x72\x6f\x6c\x6c'});
  assert.equal(t.snapshot().active.roll,'\x70\x72\x65\x2d\x72\x6f\x6c\x6c');
  console.log('PASS: explicit catalog roll classification and subsequent known evidence replace unknown without overwriting established classification');
+}
+
+{
+ let t=0;const b=tracker(()=>t),emit=(n,d={})=>b.observe(n,'channel-1',d);
+ emit('continuity-event');emit('quiet-start');t=800;emit('backup-playing',{type:'embed'});t=2500;emit('backup-rendered',{height:1080,viewing:false});
+ t=3000;emit('quiet-release',{verifiedProgress:true,playback:'backup'});t=3500;emit('quiet-start');
+ t=5000;emit('native-clean',{nativeHeight:1080});t=7000;emit('quiet-release',{verifiedProgress:true,playback:'clean',renderedHeight:1080});
+ const x=b.snapshot().completed[0];assert.equal(x.timeToFirstBackupRoutedSeconds,.8);assert.equal(x.timeToFirstBackupRenderedSeconds,2.5);assert.equal(x.timeToFirstBackupUnsuppressedSeconds,3);
+ assert.equal(x.firstBackupRenderedHeight,1080);assert.equal(x.nativeHeight,1080);assert.equal(x.renderedHeight,1080);
+ console.log('PASS: separately measured backup routing, rendering, unsuppressed viewing and restored native height');
 }

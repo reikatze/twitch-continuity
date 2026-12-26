@@ -300,6 +300,20 @@ Keep adaptive request protection enabled, allow its cooldowns to complete, and a
 
 </details>
 
+### Search efficiency
+
+Initial discovery and urgent recovery begin concurrent source probes as soon as their catalogs are available, with a bounded two media requests per source. After repeated full searches where every tested candidate contains continuity markers, reduced rounds sample up to two renditions from each primary source rather than exhaust every rendition. A full sweep is still performed periodically, and changes in native marker coverage or unexpected candidate results restore full search priority. During sustained searches, backup masters refresh selectively within an age and expiration bound; every candidate still requires fresh media verification.
+
+Rapid loss of a previously confirmed backup triggers additional standby verification within the existing recovery deadline. Adaptive logging retains definitive candidate results and sweep summaries instead of repeating transient probe progress. Debug exports distinguish first routed, rendered, and verified unsuppressed backup timing.
+
+### Foreground recovery from an interrupted route
+
+If a retained source becomes marked while the player is preserved in the background, foreground playback rechecks existing catalog renditions and standbys first. If those are exhausted, independent backup discovery and native verification run concurrently. Only one eligible result may request a player reset. The original native reference is retained across independent backup changes.
+
+The first independent recovery of an existing backup opens all four primary source pools, with at most two media checks per pool and a shared 1250 ms verification budget. Subsequent independent acquisitions are limited to one round per 12 seconds; they rotate two sources and return to all primary sources at least every 24 seconds when eligible. Existing catalog and standby checks reduce after three fully marked completed rounds, with rotating coverage and a normal-sized round approximately every 12 seconds. Definitive source results update retry ordering immediately; incomplete or deferred checks do not penalize a source.
+
+While the preserved route is suppressed, an advancing clean native playlist may be up to eight seconds behind its live edge, provided the candidate remains within 12 seconds of the current clock. Healthy playback keeps the stricter two-second comparison. Foreground, fresh-timeline, codec, marker, and reset-time verification requirements remain in effect; background, PiP, paused playback and a verified clean tail do not authorize these recovery resets.
+
 ## Development and validation
 
 ### Source and build

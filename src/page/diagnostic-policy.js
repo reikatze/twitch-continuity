@@ -139,6 +139,7 @@ function shouldLogWorker(e, origin, now = Date.now()) {
     return false;
   }
   if (loggingMode === 'verbose') return true;
+  if (e?.probeStarted && e.aggregate === true) return false;
   if (loggingMode === 'adaptive' && e?.routeEvent === 'playing' && engineLogState.steady && e.channel === engineLogState.channel && e.id === engineLogState.routeId && now > detailedUntil && typeof routeState !== 'undefined' && routeState.current?.id === e.id && routeState.current.playbackConfirmed) return allowSteadyRouteLog(e, origin, now);
   const routine = e && (e.requestMetric || e.playlistSample || e.diagnostic || e.catalog || e.masterMap || e.probeResult || e.probeStarted || e.sourceCodec || e.tokenMetadata || e.tokenFingerprint);
   if (!routine) return true;
@@ -177,7 +178,7 @@ function debug(event, data = {}, source = 'page', dedupMs = 0) {
     } finally {
       measurePageCategory('loggingWorkUs', started);
     }
-    if (event === 'quiet-fallback-start') continuityTracker.observe('quiet-start', data.channel, data); else if (event === 'quiet-fallback-released') continuityTracker.observe('quiet-release', debugLog.alias(quietChannel || currentChannel()), data); else if (event === 'quality-recovered' || event === 'native-quality-rendered') trackContinuity(event, data); else if ((event === 'quiet-tail-released' || event === 'quiet-tail-reengaged') && routeState.current?.id === data.id && routeState.current.channel === currentChannel() && routeState.current.backgroundPass) {
+    if (event === 'quiet-fallback-start') continuityTracker.observe('quiet-start', data.channel, data); else if (event === 'quiet-fallback-released') continuityTracker.observe('quiet-release', debugLog.alias(quietChannel || currentChannel()), data); else if (event === 'route-render-confirmed' && routeState.current?.id === data.id && !routeState.current.nativePinned && !routeState.current.backgroundPass) trackContinuity('backup-rendered', {...data, viewing: !shielded}, routeState.current.channel); else if (event === 'quality-recovered' || event === 'native-quality-rendered') trackContinuity(event, data); else if ((event === 'quiet-tail-released' || event === 'quiet-tail-reengaged') && routeState.current?.id === data.id && routeState.current.channel === currentChannel() && routeState.current.backgroundPass) {
       trackContinuity(event, data, routeState.current.channel);
       status = event === 'quiet-tail-released' ? 'Viewing restored through verified clean tail' : 'Quiet fallback re-engaged; awaiting verified clean media';
       routePhase = status;

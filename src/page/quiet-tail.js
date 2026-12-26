@@ -372,7 +372,12 @@ function protect(v, channel, now, context = null) {
           paused: v.paused,
           hidden: document.hidden
         });
-        restore(v);
+        const visual = (context || playbackContext(v)).visual;
+        restore(v, false, false, {
+          verifiedProgress: progressed,
+          playback: state.kind,
+          renderedHeight: progressed && visual && frames !== null && releaseCheck.frames !== null && frames > releaseCheck.frames ? v.videoHeight : null
+        });
       }
     }
   } else {

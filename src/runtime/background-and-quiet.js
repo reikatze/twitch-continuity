@@ -23,7 +23,7 @@
 
   function optionalPassRecoveryAllowed(route) {
     const p = freshPlaybackPolicy(route.channel, route.id);
-    return!!(backgroundPassId === route.id && p && !p.hidden && !p.pip && p.moving && !p.intentionalPause && !p.tailReleased);
+    return!!(backgroundPassId === route.id && routeState?.current?.id === route.id && p && !p.hidden && !p.pip && p.moving && !p.intentionalPause && !p.tailReleased);
   }
 
   function canPreserveMarked(route, text, info) {
@@ -34,6 +34,7 @@
     const old = routeState.backgroundPolicy;
     routeState.backgroundPolicy = policy;
     syncNativeReturnThrottle(routeState.current);
+    if (nativeMonitorOptionalId != null && (routeState.current?.id !== nativeMonitorOptionalId || !optionalPassRecoveryAllowed(routeState.current))) cancelNativeMonitorRound();
     if (directBackupJob && (!routeState.current || !directBackupEligible(routeState.current, catalogBinding, directBackupJob.optional))) directBackupJob.controller.abort();
     if (old?.held && !policy?.held && catalogBinding?.id === policy?.routeId) catalogBinding.recovering = false;
     const suppress = policy && (policy.hidden && (policy.preserve || policy.spent) || policy.pip && policy.pass && (policy.preserve || policy.moving || policy.intentionalPause));
@@ -262,25 +263,44 @@
   function probeAfterPiP(route, member, info, baseline, text) {
     if (!optionalPassRecoveryAllowed(route)) return;
     const now = Date.now();
-    if (passProbe?.id === route.id && (passProbe.busy || now - passProbe.at < 4000)) return;
-    const probe = {id: route.id, at: now, busy: true};
+    const prior = passProbe?.id === route.id ? passProbe : null;
+    if (prior && (prior.busy || now - prior.at < 4000)) return;
+    const shape = [info.roll, info.marked.length === info.segments.length ? 'all' : info.marked.length ? 'mixed' : 'unresolved'].join('|');
+    const changed = !!prior && prior.shape !== shape;
+    const streak = changed ? 0 : prior?.streak || 0;
+    const reduced = streak >= 3 && now - (prior?.lastFullAt ?? -Infinity) < 12000;
+    const probe = {id: route.id, at: now, busy: true, shape, changed, streak, reduced, lastFullAt: reduced ? prior.lastFullAt : now, cursor: prior?.cursor || 0, checked: 0, marked: 0, selected: false};
     passProbe = probe;
+    if (reduced) bump('reducedPassRounds');
     routeEvent(route, 'pass-recovery-checking', {
       reason: 'Checking fresh clean alternatives without interrupting current playback',
+      reduced,
       hidden: false,
       pip: false,
       context: 'foreground-no-pip'
     });
+    const eligible = () => passProbe === probe && optionalPassRecoveryAllowed(route);
+    // Existing alternatives retain priority. Independent and native verification
+    // then race, but only the first eligible result may request a route change.
+    const offer = (what, data) => {
+      if (!eligible() || probe.selected) return false;
+      probe.selected = true;
+      routeEvent(route, what, data);
+      return true;
+    };
     const job = (async() => {
       const bound = catalogBinding?.id === route.id ? catalogBinding : null;
       if (bound) {
-        const found = await recoverCatalogRendition(route, bound, member, 'Clean alternative verified after leaving PiP', info, true, baseline);
-        if (found || !optionalPassRecoveryAllowed(route)) return;
+        const found = await recoverCatalogRendition(route, bound, member, 'Clean alternative verified during foreground recovery', info, true, baseline, probe);
+        if (found || !eligible()) return;
       }
-      const found = await recoverStandby({...route, variant: member?.url || route.variant}, info, true, baseline);
-      if (!found && bound && route.nativePinned && optionalPassRecoveryAllowed(route) && await recoverDirectBackup(route, bound, member || routeDescriptor(route), info, true, baseline)) return;
-      if (!found && optionalPassRecoveryAllowed(route) && !route.nativePinned) void checkNative({...route, variant: member?.url || route.variant}, text, true).catch (() => {});
-      if (!found && optionalPassRecoveryAllowed(route)) routeEvent(route, 'pass-recovery-unavailable', {
+      const found = await recoverStandby({...route, variant: member?.url || route.variant}, info, true, baseline, probe);
+      if (found || !eligible()) return;
+      const native = !route.nativePinned ? checkNative({...route, variant: member?.url || route.variant}, text, true, false, offer) : Promise.resolve(false);
+      const independent = bound ? recoverDirectBackup(route, bound, member || routeDescriptor(route), info, true, baseline, offer, probe) : Promise.resolve(false);
+      if (!bound) routeEvent(route, 'pass-independent-deferred', {kind: 'optional', reason: 'Missing routed catalog binding'});
+      await Promise.allSettled([native, independent]);
+      if (eligible() && !probe.selected) routeEvent(route, 'pass-recovery-unavailable', {
         reason: 'No freshly verified clean alternative; keeping current playback',
         hidden: false,
         pip: false,
@@ -288,6 +308,11 @@
       });
     })();
     void job.catch (() => {}).finally(() => {
+      if (eligible() && !probe.selected) {
+        const allMarked = probe.checked > 0 && probe.marked === probe.checked;
+        if (!allMarked) probe.streak = 0;
+        else if (!reduced) probe.streak = Math.min(3, probe.streak + 1);
+      } else probe.streak = 0;
       probe.busy = false;
     });
   }
@@ -301,7 +326,10 @@
     }
     const first = backgroundPassId !== route.id;
     backgroundPassId = route.id;
-    if (first) resumeNativeReturnMonitoring(route, 'Current source entered marked pass-through');
+    if (first) {
+      resumeNativeReturnMonitoring(route, 'Current source entered marked pass-through');
+      if (!route.nativePinned) noteRetry(roots.get(route.channel), route.type, false, 'route-loss', 1);
+    }
     if (first) {
       routedProgress?.probeController?.abort();
       routedProgress = null;
@@ -322,6 +350,8 @@
   function endBackgroundPass(route) {
     if (backgroundPassId !== route.id) return;
     backgroundPassId = null;
+    if (passProbe?.id === route.id) passProbe = null;
+    if (nativeMonitorOptionalId === route.id) cancelNativeMonitorRound();
     if (directBackupJob?.optional && directBackupJob.id === route.id) directBackupJob.controller.abort();
     if (catalogBinding?.id === route.id) catalogBinding.last = null;
     routedProgress?.probeController?.abort();

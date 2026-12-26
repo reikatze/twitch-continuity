@@ -33,10 +33,20 @@
     return out;
   }
 
-  async function recoverStandby(route, info, optional = false, baseline = NaN) {
+  async function recoverStandby(route, info, optional = false, baseline = NaN, pass = null) {
     if (route.nativePinned || route.qualitySwitch || route.standbyHops >= 2 || standbyBusy === route.id) return false;
     const now = Date.now(), \u0070\u0072\u0065Roll = info.roll ? info.roll === '\x70\x72\x65\x2d\x72\x6f\x6c\x6c' : undefined;
-    const shortlist = (route.standbys || []).filter(b => b.variant !== route.variant && now - b.verifiedAt <= standbyTtl && now >= b.verifiedAt).slice(0, standbyLimit);
+    // A routed backup that became unusable almost immediately warrants one
+    // additional fresh verification before another player reset.
+    const rapid = !optional && (route.playbackConfirmed === true || (route.standbyHops || 0) > 0) &&
+      Number.isFinite(route.verifiedAt) && now >= route.verifiedAt && now - route.verifiedAt < 5000;
+    let shortlist = (route.standbys || []).filter(b => b.variant !== route.variant && now - b.verifiedAt <= standbyTtl && now >= b.verifiedAt).slice(0, standbyLimit);
+    if (pass?.reduced && shortlist.length > 2) {
+      const offset = pass.cursor % shortlist.length;
+      pass.cursor = offset + 2;
+      bump('passProbesAvoided', shortlist.length - 2);
+      shortlist = [...shortlist.slice(offset), ...shortlist.slice(0, offset)].slice(0, 2);
+    }
     if (!shortlist.length) return false;
     standbyBusy = route.id;
     standbyOptional = optional;
@@ -45,9 +55,9 @@
     try {
       const verified = [], evidence = new Map();
       let closed = false, launched = 0;
-      async function probe(b, wave) {
+      async function probe(b, wave, priorEdge = null) {
         launched++;
-        const e = evidence.get(b.type) || {total: 0, finished: 0, clean: false};
+        const e = evidence.get(b.type) || {total: 0, finished: 0, marked: 0, clean: false};
         evidence.set(b.type, e);
         e.total++;
         let result = 'Request failed';
@@ -74,6 +84,7 @@
           }
           const p = inspect(x, b.variant);
           if (!cleanIndependent(x, b.variant, p)) {
+            if (p.hasContinuityMarkers) e.marked++;
             result = p.hasContinuityMarkers ? 'Continuity markers present' : 'Invalid playlist';
             return;
           }
@@ -82,13 +93,13 @@
             return;
           }
           const currentEdge = edge(x, b.variant, p);
-          if (optional && (!Number.isFinite(currentEdge) || Number.isFinite(baseline) && currentEdge < baseline - 2000)) {
+          if (wave === 3 && (!Number.isFinite(priorEdge) || !Number.isFinite(currentEdge) || currentEdge < priorEdge) || optional && (!Number.isFinite(currentEdge) || Number.isFinite(baseline) && currentEdge < baseline - 2000)) {
             result = 'Missing or stale timeline';
             return;
           }
           result = 'Clean reverified';
           e.clean = true;
-          verified.push({...b, verifiedAt: Date.now(), edge: currentEdge});
+          verified.push({...b, verifiedAt: Date.now(), edge: currentEdge, rapidReverified: wave === 3});
         } catch (error) {
           if (deferredRequest(error)) result = error.message;
         } finally {
@@ -114,13 +125,22 @@
           if (!optional) routeEvent(route, 'standby-wave', {count: shortlist.length - 4, wave: 2, reason: 'Checking remaining alternatives'});
           await Promise.all([first, Promise.all(shortlist.slice(4).map(b => probe(b, 2)))]);
         } else await first;
+        if (rapid && !closed && activeRoute()?.id === route.id && verified.length) {
+          const candidates = verified.slice().sort((a, b) => (b.edge ?? -Infinity) - (a.edge ?? -Infinity) || height(b) - height(a)).slice(0, 2);
+          verified.length = 0;
+          bump('rapidStandbyRechecks', candidates.length);
+          await Promise.all(candidates.map(b => probe(b, 3, b.edge)));
+        }
       })();
       const result = await raceBudget(plan, 1250);
       closed = true;
       if (activeRoute()?.id !== route.id) return true;
       const root = roots.get(route.channel);
-      if (!optional) for (const[type, e]of evidence) if (e.clean || e.finished === e.total) noteRetry(root, type, e.clean, 'standby', e.finished);
-      const good = verified.slice();
+      if (!optional || optionalPassRecoveryAllowed(route)) for (const[type, e]of evidence) {
+        if (pass) {pass.checked += e.total; pass.marked += e.marked;}
+        if (e.clean || (!optional ? e.finished === e.total : e.marked === e.total && e.finished === e.total)) noteRetry(root, type, e.clean, optional ? 'pass-standby' : 'standby', e.finished);
+      }
+      const good = verified.filter(b => !rapid || b.rapidReverified === true);
       const best = good.sort((a, b) => (Number.isFinite(b.edge) ? b.edge : -Infinity) - (Number.isFinite(a.edge) ? a.edge : -Infinity) || height(b) - height(a))[0];
       if (!best) {
         if (!optional) routeEvent(route, 'standby-exhausted', {

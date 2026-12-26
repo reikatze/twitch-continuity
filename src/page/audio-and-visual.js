@@ -133,7 +133,7 @@ function quietStats(now = performance.now()) {
   };
 }
 
-function restore(target = null, forceSound = false, gesture = false) {
+function restore(target = null, forceSound = false, gesture = false, evidence = null) {
   if (!shielded && !audioSnapshot) return;
   const original = audioSnapshot, releasedMode = shieldMode();
   if (original) {
@@ -151,6 +151,7 @@ function restore(target = null, forceSound = false, gesture = false) {
     hidden: document.hidden,
     shieldMode: releasedMode,
     visualShieldApplied: false,
+    ...(evidence || {}),
     ...quietStats()
   });
   restoring = true;

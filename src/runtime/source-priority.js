@@ -31,7 +31,10 @@
   }
 
   function clearRetry(root) {
-    if (root) root.retry = null;
+    if (root?.retry) {
+      root.retry = null;
+      if (root.priorityNames) publishRetryPriority(root);
+    }
   }
 
   function penalty(root, type) {
@@ -45,6 +48,21 @@
   function retryOrder(root, names) {
     retryState(root);
     return[...names].sort((a, b) => retryScore(root, b) - retryScore(root, a) || sourceScore(root, b) - sourceScore(root, a) || Number(b === 'embed') - Number(a === 'embed'));
+  }
+
+  function publishRetryPriority(root, names = root.priorityNames || types, kind = 'ranking-update', selected = null, force = false) {
+    root.priorityNames = [...names];
+    const order = root.retry ? retryOrder(root, names) : sourceOrder(root, names), joined = order.join(' > ');
+    if (!force && joined === root.priorityOrder) return;
+    root.priorityOrder = joined;
+    report({
+      sourcePriority: true,
+      channel: root.channel,
+      kind,
+      type: selected || order[0],
+      order: joined,
+      variants: order.map(type => type + ': ' + Math.round(retryScore(root, type) * 100) + '% effective; ' + Math.round(sourceScore(root, type) * 100) + '% long-term; penalty ' + Math.round(penalty(root, type) * 100))
+    });
   }
 
   function chooseQuick(root, ordered) {
@@ -79,6 +97,7 @@
       effectiveScore: Math.round(retryScore(root, type) * 100),
       result: clean ? 'Clean source verified' : 'No verified clean candidate'
     });
+    publishRetryPriority(root);
   }
 
   function learnSource(root, type, success) {
@@ -113,18 +132,51 @@
     return secondaryTypes[index];
   }
 
-  function warm(root, force = false) {
+  function masterDue(pool, now, age = masterRefreshInterval) {
+    const expiry = pool?.list && optionalMasterExpiry.get(pool.list) || 0;
+    return !pool || now - (pool.at || 0) >= age || !!expiry && expiry <= now + 5000;
+  }
+
+  function needsMasterRefresh(root) {
+    const now = Date.now();
+    return !root.candidates || root.candidates.some(pool => masterDue(pool, now));
+  }
+
+  function warm(root, force = false, selective = false) {
     if (root.pending || (!force && Date.now() - root.warmed < 20000)) {
       bump('warmReuse');
       return;
     }
-    root.warmed = Date.now();
-    root.pending = (freshOnly && routeState ? sourceOrder(root, types) : types).map(type => ({type, p: getMaster(root, type)}));
-    const current = root.pending;
+    const now = Date.now();
+    const order = freshOnly && routeState ? sourceOrder(root, types) : types;
+    const prior = new Map((root.candidates || []).map(pool => [pool.type, pool]));
+    const stale = order.filter(type => masterDue(prior.get(type), now));
+    const urgent = stale.filter(type => masterDue(prior.get(type), now, 24000));
+    // Keep an upper age bound and refresh near-expiry catalogs immediately.
+    // Otherwise stagger at most one overdue source during sustained searches.
+    const selected = selective && prior.size === order.length ? new Set([...urgent, ...stale.filter(t => !urgent.includes(t)).sort((a, b) => prior.get(a).at - prior.get(b).at).slice(0, urgent.length ? 0 : 1)]) : new Set(order);
+    if (!selected.size) {
+      bump('warmReuse');
+      return;
+    }
+    const current = order.map(type => {
+      if (!selected.has(type) && prior.has(type)) {
+        bump('selectiveMasterReuses');
+        return prior.get(type);
+      }
+      if (selective) bump('selectiveMasterRefreshes');
+      const pool = {type, at: now, list: null, p: null};
+      pool.p = getMaster(root, type).then(list => {
+        pool.list = list;
+        return list;
+      });
+      return pool;
+    });
+    root.candidates = root.pending = current;
+    root.warmed = Math.min(...current.map(pool => pool.at));
     Promise.allSettled(current.map(x => x.p)).then(() => {
       if (root.pending === current) root.pending = null;
     });
-    root.candidates = current;
   }
 
   function prepareUpcoming(v, info) {

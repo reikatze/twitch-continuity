@@ -88,7 +88,7 @@
     if (best) routeEvent(route, 'upgrade', {candidate: best});
   }
 
-  async function checkNative(route, backupText, optional = false, urgent = false) {
+  async function checkNative(route, backupText, optional = false, urgent = false, offer = null) {
     syncNativeReturnThrottle(route, urgent, optional);
     const now = Date.now(), pinned = !!route.nativePinned;
     if (route.backgroundHeld || optional && !optionalPassRecoveryAllowed(route) || !optional && route.backgroundPass || pinned && catalogBinding?.id === route.id && catalogBinding.entries.size > 1) return;
@@ -104,6 +104,7 @@
     if (maintenance) bump('nativeReturnMaintenanceChecks');
     routePollAt = now;
     monitorBusy = true;
+    nativeMonitorOptionalId = optional ? route.id : null;
     const parent = routeSignal(route),
       controller = new AbortController(),
       signal = controller.signal,
@@ -112,7 +113,7 @@
     const abort = () => controller.abort();
     if (parent.aborted) abort(); else parent.addEventListener('abort', abort, {once: true});
     const monitors = nativeMonitors, backupEdge = edge(backupText, route.variant);
-    const current = () => generation === monitorGeneration && monitors === nativeMonitors && !signal.aborted && activeRoute()?.id === route.id;
+    const current = () => generation === monitorGeneration && monitors === nativeMonitors && !signal.aborted && activeRoute()?.id === route.id && (!optional || optionalPassRecoveryAllowed(route));
     try {
       const due = maintenance ? [maintenance.monitor] : monitors.filter(m => pinned || !m.higher || now - m.lastPoll >= 6000);
       const results = await Promise.all(due.map(async m => {
@@ -168,10 +169,11 @@
           m.lastEdge = e;
           m.lastSeq = sn;
           const comparable = Number.isFinite(e) && Number.isFinite(backupEdge);
-          const recent = comparable ? e >= backupEdge - 2000 : !quality;
+          const tolerance = optional ? 8000 : 2000;
+          const recent = comparable ? e >= backupEdge - tolerance && (!optional || Math.abs(Date.now() - e) <= 12000) : !quality && !optional;
           const supported = browserSupport(b) === true;
           const ready = m.clean >= 2 && forward && recent && supported && (!optional || Number.isFinite(e));
-          evidence(ready ? 'Verified advancing native' : !supported ? 'Codec not confirmed' : !recent ? (comparable ? 'Native behind current stream; hold' : 'Missing timeline; quality switch withheld') : !forward && m.clean > 1 ? 'Awaiting native advancement' : 'Checking native continuity');
+          evidence(ready ? 'Verified advancing native' : !supported ? 'Codec not confirmed' : !recent ? (comparable ? 'Native behind current stream; hold' : 'Missing timeline; quality switch withheld') : !forward && m.clean > 1 ? 'Awaiting native advancement' : 'Checking native continuity', comparable ? {edgeLagSeconds: Math.round((backupEdge - e) / 100) / 10} : {});
           return{
             m,
             x,
@@ -219,17 +221,20 @@
             qualityHeight: height(best.m.variant)
           });
         }
-        if (!pinned && Date.now() < (route.returnAfter || 0)) {
+        if (!pinned && !optional && Date.now() < (route.returnAfter || 0)) {
           routeEvent(route, 'live-deferred', {reason: 'Verified native return cooldown; keep clean backup', monitorRole: best.m.role});
           return;
         }
-        if (!optional || optionalPassRecoveryAllowed(route)) routeEvent(route, optional ? 'pass-native-ready' : pinned ? 'quality-ready' : 'live-ready', {
+        if (!optional || optionalPassRecoveryAllowed(route)) {
+          const publish = offer || ((what, data) => {routeEvent(route, what, data); return true;});
+          return publish(optional ? 'pass-native-ready' : pinned ? 'quality-ready' : 'live-ready', {
           monitorRole: best.m.role,
           qualityHeight: height(best.m.variant),
           currentHeight: route.nativeHeight || 0,
           candidate: nativeChoice(best.m, best.edge),
           verifiedAt: best.verifiedAt
-        });
+          });
+        }
       } else if (!pinned && !optional) {
         const reset = results.find(r => r?.m.role === 'reset' && !r.clean && r.m.variant.url === routeNative?.url) || results.find(r => r && !r.clean && r.m.variant.url === routeNative?.url);
         if (reset) void checkUpgrade(route, reset.x, backupText, urgent).catch (() => {});
@@ -239,6 +244,7 @@
       if (generation === monitorGeneration && monitors === nativeMonitors) {
         monitorBusy = false;
         monitorController = null;
+        nativeMonitorOptionalId = null;
       }
     }
   }

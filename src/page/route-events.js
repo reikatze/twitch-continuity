@@ -10,6 +10,7 @@ function handleRouteEvent(event) {
     if (first) {
       if (typeof backgroundGate !== 'undefined') backgroundGate.pass(true, route.id);
       trackContinuity('continuity-event', event, route.channel);
+      if (!route.nativePinned) trackContinuity('backup-loss', {type: route.type}, route.channel);
       status = 'Retaining existing player through interruption';
       routePhase = 'Native media progressing through interruption';
     }
@@ -71,7 +72,7 @@ function handleRouteEvent(event) {
       v = mainVideo(),
       c = playbackContext(v),
       age = Date.now() - event.verifiedAt;
-    if (!route.nativePinned || (!optional && !route.recovering) || optional && (!canCommitPassRecovery(route, event) || !route.playing)) return;
+    if (!optional && (!route.nativePinned || !route.recovering) || optional && (!canCommitPassRecovery(route, event) || !route.playing)) return;
     if (!optional && route.backgroundPass || route.backgroundHeld || route.qualitySwitch || route.qualityRestoring || c.hidden || c.pip || !v || v.seeking || v.ended || v.paused && !routeRenderWatchdog.wantsPlayback(route.channel) || age < 0 || age > 2000 || !Number.isFinite(age) || !next?.variant || !next.master || next.tokenRef === route.tokenRef || !Number.isFinite(next.checkedEdge)) {
       if (optional) return;
       endRoute('Direct backup no longer eligible; returning to native', false, event.\u0070\u0072\u0065Roll);
@@ -297,6 +298,7 @@ function handleRouteEvent(event) {
       playing: false,
       recovering: false,
       standbySwitch: true,
+      verifiedAt: event.verifiedAt,
       standbyHops: (route.standbyHops || 0) + 1,
       standbys: event.standbys || [],
       \u0070\u0072\u0065Roll: !!event.\u0070\u0072\u0065Roll
@@ -363,6 +365,7 @@ function handleRouteEvent(event) {
       }
       route.\u0070\u0072\u0065Roll = false;
       route.staleSwitch = false;
+      route.passNativeRecovery = false;
       route.stagnant = false;
       route.idleSearchId = null;
       publishRoute();
@@ -447,6 +450,8 @@ function handleRouteEvent(event) {
       activeRenditionHeight: null,
       forceSingle: false,
       nativePinned: true,
+      directBackup: false,
+      passNativeRecovery: event.routeEvent === 'pass-native-ready',
       playing: false,
       \u0070\u0072\u0065Roll: false,
       qualityAfter: Date.now() + 8000

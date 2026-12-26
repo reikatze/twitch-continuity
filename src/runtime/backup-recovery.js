@@ -1,4 +1,4 @@
-  async function recoverCatalogRendition(route, binding, rejected, reason, info = {}, optional = false, baseline = NaN) {
+  async function recoverCatalogRendition(route, binding, rejected, reason, info = {}, optional = false, baseline = NaN, pass = null) {
     if (!binding || binding.id !== route.id || !optional && binding.entries.size <= 1) return false;
     if (binding.recovering) return!optional;
     if (!optional) binding.recovering = true;
@@ -16,9 +16,11 @@
       if (d.url !== base.url && catalogParts(d) && catalogCompatible(base, d)) pool.set(d.url, d);
     }
     const ordered = [...pool.values()].filter(d => d.url !== (rejected?.url || route.variant)).sort((a, b) => Number(b.url === route.variant) - Number(a.url === route.variant) || height(b) - height(a));
-    const offset = optional && ordered.length > 3 ? (binding.passProbeCursor || 0) % ordered.length : 0;
-    const choices = [...ordered.slice(offset), ...ordered.slice(0, offset)].slice(0, 3);
-    if (optional && ordered.length > 3) binding.passProbeCursor = (offset + choices.length) % ordered.length;
+    const limit = pass?.reduced ? 2 : 3;
+    const offset = optional && ordered.length > limit ? (binding.passProbeCursor || 0) % ordered.length : 0;
+    const choices = [...ordered.slice(offset), ...ordered.slice(0, offset)].slice(0, limit);
+    if (optional && ordered.length > limit) binding.passProbeCursor = (offset + choices.length) % ordered.length;
+    if (pass?.reduced) bump('passProbesAvoided', Math.max(0, Math.min(3, ordered.length) - choices.length));
     let closed = false;
     const checks = new Map(choices.map(d => [d, {outcome: 'not-completed', result: 'Verification deadline expired'}]));
     const stillCurrent = () => activeRoute()?.id === route.id && binding === catalogBinding;
@@ -93,6 +95,14 @@
       controller.abort();
       parent.removeEventListener('abort', cancel);
       const current = stillCurrent();
+      if (pass && current && optionalPassRecoveryAllowed(route)) {
+        const outcomes = [...checks.values()];
+        const marked = outcomes.filter(o => o.result === 'Continuity markers present').length;
+        const clean = outcomes.some(o => o.outcome === 'verified');
+        pass.checked += outcomes.length;
+        pass.marked += marked;
+        if (!route.nativePinned && (clean || marked > 0 && marked === outcomes.length)) noteRetry(roots.get(route.channel), route.type, clean, 'pass-catalog', outcomes.length);
+      }
       for (const d of ordered) {
         let outcome = checks.get(d) || {outcome: 'not-checked', result: 'Not checked: bounded probe limit'};
         if (!current && outcome.outcome === 'not-completed') outcome = {outcome: 'obsolete', result: 'Route or catalog changed'};
@@ -151,20 +161,31 @@
 
   function directBackupEligible(route, binding, optional = false) {
     const current = routeState?.current, p = freshPlaybackPolicy(route.channel, route.id);
-    if (optional) return!!(freshOnly && route.nativePinned && route.playing && current?.id === route.id && current.playing && !current.backgroundHeld && !current.recovering && !current.qualitySwitch && !current.qualityRestoring && binding && binding === catalogBinding && !binding.recovering && p && !p.held && optionalPassRecoveryAllowed(route));
+    if (optional) return!!(freshOnly && route.playing && current?.id === route.id && current.playing && !current.backgroundHeld && !current.recovering && !current.qualitySwitch && !current.qualityRestoring && binding && binding === catalogBinding && !binding.recovering && p && !p.held && optionalPassRecoveryAllowed(route));
     return!!(freshOnly && route.nativePinned && route.playing && !current?.backgroundHeld && !current?.backgroundPass && !current?.qualitySwitch && !current?.qualityRestoring && current?.id === route.id && current.recovering && current.catalogSize > 1 && binding && binding === catalogBinding && binding.recovering && p && !p.hidden && !p.pip && !p.held && !p.pass && !p.intentionalPause);
   }
 
-  async function recoverDirectBackup(route, binding, base, info, optional = false, baseline = NaN) {
+  async function recoverDirectBackup(route, binding, base, info, optional = false, baseline = NaN, offer = null, pass = null) {
     const root = roots.get(route.channel), now = Date.now();
-    if (!root || !base || !directBackupEligible(route, binding, optional) || (!optional && binding.directAttempted) || optional && Number.isFinite(binding.passIndependentAt) && now - binding.passIndependentAt < passIndependentInterval) return false;
+    const unavailable = !root || !base ? 'Missing channel or rendition reference' : !directBackupEligible(route, binding, optional) ? 'Playback context or catalog ineligible' : !optional && binding.directAttempted ? 'Recovery already attempted' : optional && Number.isFinite(binding.passIndependentAt) && now - binding.passIndependentAt < passIndependentInterval ? 'Independent acquisition cadence held' : directBackupJob && (optional || !directBackupJob.optional) ? 'Independent recovery already running' : '';
+    if (unavailable) {
+      if (optional && binding?.passIndependentReason !== unavailable) {
+        if (binding) binding.passIndependentReason = unavailable;
+        routeEvent(route, 'pass-independent-deferred', {kind: 'optional', reason: unavailable});
+      }
+      return false;
+    }
+    if (binding) binding.passIndependentReason = '';
     if (directBackupJob) {
       if (optional || !directBackupJob.optional) return false;
       directBackupJob.controller.abort();
     }
     const last = binding.last, priorEdge = last ? edge(last.text, last.d.url, last.info) : NaN;
     const tail = info.segments?.at(-1), markedEdge = Number.isFinite(tail?.start) ? tail.start + tail.duration * 1000 : NaN;
-    if (!Number.isFinite(markedEdge)) return false;
+    if (!Number.isFinite(markedEdge)) {
+      if (optional) routeEvent(route, 'pass-independent-deferred', {kind: 'optional', reason: 'Missing marked live edge timestamp'});
+      return false;
+    }
     if (optional) binding.passIndependentAt = now; else binding.directAttempted = true;
     const parent = routeSignal(route),
       controller = new AbortController(),
@@ -186,12 +207,19 @@
     const good = [];
     let checked = 0;
     try {
-      const ordered = retryOrder(root, types), offset = optional ? (binding.passIndependentCursor || 0) % ordered.length : 0;
-      const sources = [...ordered.slice(offset), ...ordered.slice(0, offset)].slice(0, 2);
+      const ordered = retryOrder(root, types);
+      // Reacquire independent sessions, not the already exhausted standby URLs.
+      // The initial backup-loss round covers all primary sources; later rounds rotate.
+      const full = optional && !route.nativePinned && (!Number.isFinite(binding.passIndependentFullAt) || now - binding.passIndependentFullAt >= 24000 || pass?.changed);
+      const offset = optional && !full ? (binding.passIndependentCursor || 0) % ordered.length : 0;
+      const sources = [...ordered.slice(offset), ...ordered.slice(0, offset)].slice(0, full ? ordered.length : 2);
+      if (full) binding.passIndependentFullAt = now;
       if (optional) binding.passIndependentCursor = (offset + sources.length) % ordered.length;
+      const evidence = new Map();
+      publishRetryPriority(root, root.priorityNames || types, 'ranking-update');
       const result = await raceBudget(Promise.allSettled(sources.map(async type => {
         let list;
-        const warmed = Date.now() - root.warmed >= 0 && Date.now() - root.warmed <= 20000 && root.candidates?.find(x => x.type === type);
+        const warmed = !optional && Date.now() - root.warmed >= 0 && Date.now() - root.warmed <= 20000 && root.candidates?.find(x => x.type === type && !masterDue(x, Date.now()));
         try {
           list = await(warmed ? warmed.p : getMaster(root, type, signal));
         } catch {
@@ -200,6 +228,8 @@
         if (!current()) return;
         const eligible = list.filter(d => d.tokenRef !== route.tokenRef && !binding.entries.has(d.url) && catalogEndpoint(d) && masterAvailable(d) && browserSupport(d) === true && (compatible(base, d) || lowerCompatible(base, d))).sort((a, b) => Number(compatible(base, b)) - Number(compatible(base, a)) || height(b) - height(a) || Number(b.fps) - Number(a.fps));
         const choices = eligible.slice(0, 2);
+        const evidenceForType = {total: choices.length, marked: 0, clean: false};
+        evidence.set(type, evidenceForType);
         await Promise.allSettled(choices.map(async b => {
           if (!current()) return;
           checked++;
@@ -212,10 +242,15 @@
           });
           if (!current()) return;
           const i = inspect(text, b.url), e = edge(text, b.url, i), now = Date.now();
+          if (i.hasContinuityMarkers) evidenceForType.marked++;
           if (!cleanIndependent(text, b.url, i) || Number.isFinite(i.upcomingSeconds) && i.upcomingSeconds <= 3 || !Number.isFinite(e) || e < markedEdge - 6000 || Number.isFinite(priorEdge) && e < priorEdge - 2000 || optional && Number.isFinite(baseline) && e < baseline - 2000 || now - e > 12000 || e - now > 12000) return;
+          evidenceForType.clean = true;
           good.push({v: {...b, type}, edge: e, at: now});
         }));
       })), directBackupBudget);
+      if (current()) for (const [type, e] of evidence) {
+        if (e.clean || e.total > 0 && e.marked === e.total) noteRetry(root, type, e.clean, optional ? 'pass-independent' : 'direct', e.total);
+      }
       const best = good.sort((a, b) => b.edge - a.edge || height(b.v) - height(a.v))[0];
       if (!current() || !best) {
         if (activeRoute()?.id !== route.id || binding !== catalogBinding) return false;
@@ -231,7 +266,8 @@
       }
       const b = best.v, v = base;
       bump('directBackupVerified');
-      routeEvent(route, 'direct-backup-ready', {
+      const publish = offer || ((what, data) => {routeEvent(route, what, data); return true;});
+      const promoted = publish('direct-backup-ready', {
         kind,
         checked,
         reason: 'Independent backup freshly verified',
@@ -248,15 +284,16 @@
           checkedEdge: best.edge,
           candidateHeight: height(b),
           candidateFps: Number(b.fps) || 0,
-          nativeHeight: height(v),
-          nativeUrl: v.url,
-          nativeOriginal: nativeDescriptor(v),
-          nativeOriginalVariants: nativeGroup(v, route.renditionChoices || []),
+          nativeHeight: route.nativePinned ? height(v) : route.nativeHeight || height(v),
+          nativeUrl: route.nativePinned ? v.url : route.nativeUrl || v.url,
+          nativeOriginal: route.nativePinned ? nativeDescriptor(v) : route.nativeOriginal,
+          nativeOriginalVariants: route.nativePinned ? nativeGroup(v, route.renditionChoices || []) : route.nativeOriginalVariants,
           renditionChoices: sourceGroup(b),
           standbys: standbyList(good, best)
         }
       });
-      return true;
+      if (!promoted && activeRoute()?.id === route.id) routeEvent(route, 'direct-backup-exhausted', {kind, checked, outcome: 'obsolete', reason: 'Another recovery selected or context changed', roll: info.roll});
+      return promoted;
     } finally {
       controller.abort();
       parent.removeEventListener('abort', cancel);

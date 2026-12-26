@@ -153,11 +153,11 @@
             upgradeAt = Date.now();
             try {
               const x = await timed(route.variant, {}, {type: route.type, channel: route.channel, tokenRef: route.tokenRef});
-              const freshEdge = route.qualitySwitch || route.qualityRestoring || route.staleSwitch || route.catalogFallback || route.directBackup ? edge(x, route.variant) : NaN;
-              const imminent = route.staleSwitch || route.qualitySwitch || route.qualityRestoring || route.catalogFallback || route.directBackup ? inspect(x, route.variant).upcomingSeconds : undefined;
+              const freshEdge = route.qualitySwitch || route.qualityRestoring || route.staleSwitch || route.catalogFallback || route.directBackup || route.passNativeRecovery ? edge(x, route.variant) : NaN;
+              const imminent = route.staleSwitch || route.qualitySwitch || route.qualityRestoring || route.catalogFallback || route.directBackup || route.passNativeRecovery ? inspect(x, route.variant).upcomingSeconds : undefined;
               const staleVerified = !route.staleSwitch || Number.isFinite(freshEdge) && freshEdge >= route.checkedEdge && freshEdge >= route.staleBaselineEdge + 2000 && !(Number.isFinite(imminent) && imminent <= 2);
               const queuedVerified = !(route.cooldownReverified || route.idleSearchId) || !!cooldownWindow(route, x).candidate;
-              const catalogFallbackVerified = !(route.catalogFallback || route.directBackup) || Number.isFinite(freshEdge) && freshEdge >= route.checkedEdge - 2000 && !(Number.isFinite(imminent) && imminent <= 3) && (!route.directBackup || Math.abs(Date.now() - freshEdge) <= 12000);
+              const catalogFallbackVerified = !(route.catalogFallback || route.directBackup || route.passNativeRecovery) || Number.isFinite(freshEdge) && freshEdge >= route.checkedEdge - 2000 && !(Number.isFinite(imminent) && imminent <= 3) && (!(route.directBackup || route.passNativeRecovery) || Math.abs(Date.now() - freshEdge) <= 12000);
               if (activeRoute()?.id === route.id && cleanIndependent(x, route.variant) && staleVerified && queuedVerified && catalogFallbackVerified && (!route.qualitySwitch || Number.isFinite(freshEdge) && freshEdge >= route.checkedEdge - 2000) && (!(route.qualitySwitch || route.qualityRestoring) || !(Number.isFinite(imminent) && imminent <= 2)) && (!route.qualityRestoring || !Number.isFinite(route.checkedEdge) || Number.isFinite(freshEdge) && freshEdge >= route.checkedEdge - 2000)) {
                 const catalog = await verifiedCatalog(route, x);
                 if (activeRoute()?.id !== route.id || routeBound !== route.id) return r;
@@ -334,6 +334,9 @@
         st.next = 0;
         st.attempts = 0;
         st.secondaryFailures = 0;
+        st.markedFullStreak = 0;
+        st.forceFull = false;
+        st.markerShape = null;
         st.lastFullAt = -Infinity;
         st.using = false;
         st.active = null;
@@ -342,7 +345,7 @@
         st.avoid.clear();
         st.failure = '';
         st.busy = null;
-        nativePlaybackReport({status: 'Native playback', channel: v.root.channel, playback: 'clean'}, v.url);
+        nativePlaybackReport({status: 'Native playback', channel: v.root.channel, playback: 'clean', nativeHeight: height(v)}, v.url);
         return r;
       }
       function nativeContinuity(message, reason = '', backgroundPass = nativePassChannel === v.root.channel) {

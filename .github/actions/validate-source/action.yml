@@ -1,0 +1,64 @@
+name: Validate current source
+description: Reuse verified build bytes and successful synthetic regressions by exact input identity.
+inputs:
+  force:
+    description: Bypass both caches and run fresh validation.
+    default: 'false'
+  require-published:
+    description: Require the checked-in distribution to equal the verified source.
+    default: 'false'
+outputs:
+  sha256:
+    description: SHA-256 of the verified userscript used for regressions.
+    value: ${{ steps.prepare.outputs.sha256 }}
+runs:
+  using: composite
+  steps:
+    - name: Compute exact validation identities
+      id: keys
+      shell: bash
+      run: node .github/scripts/validation-cache.cjs keys
+    - name: Restore verified build
+      id: build-cache
+      if: inputs.force != 'true'
+      uses: actions/cache/restore@v5
+      with:
+        path: ${{ runner.temp }}/tc-validation/build
+        key: ${{ steps.keys.outputs.build }}
+    - name: Use verified build or compile and validate current source
+      id: prepare
+      shell: bash
+      env:
+        TC_CACHE_DIR: ${{ runner.temp }}/tc-validation
+        TC_BUILD_KEY: ${{ steps.keys.outputs.build }}
+        TC_CACHE_HIT: ${{ steps.build-cache.outputs.cache-hit }}
+        TC_REQUIRE_PUBLISHED: ${{ inputs.require-published }}
+      run: node .github/scripts/validation-cache.cjs prepare
+    - name: Save verified build (main only)
+      if: inputs.force != 'true' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && steps.prepare.outputs.reused != 'true' && steps.build-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v5
+      with:
+        path: ${{ runner.temp }}/tc-validation/build
+        key: ${{ steps.keys.outputs.build }}
+    - name: Restore successful regression result
+      id: test-cache
+      if: inputs.force != 'true'
+      uses: actions/cache/restore@v5
+      with:
+        path: ${{ runner.temp }}/tc-validation/tests
+        key: ${{ steps.keys.outputs.tests }}-${{ steps.prepare.outputs.sha256 }}
+    - name: Use successful regression result or run all tests
+      id: regressions
+      shell: bash
+      env:
+        TC_CACHE_DIR: ${{ runner.temp }}/tc-validation
+        TC_TEST_KEY: ${{ steps.keys.outputs.tests }}
+        TC_DIGEST: ${{ steps.prepare.outputs.sha256 }}
+        TC_CACHE_HIT: ${{ steps.test-cache.outputs.cache-hit }}
+      run: node .github/scripts/validation-cache.cjs regressions
+    - name: Save successful regressions (main only)
+      if: inputs.force != 'true' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && steps.regressions.outputs.reused != 'true' && steps.test-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v5
+      with:
+        path: ${{ runner.temp }}/tc-validation/tests
+        key: ${{ steps.keys.outputs.tests }}-${{ steps.prepare.outputs.sha256 }}

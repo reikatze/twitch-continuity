@@ -323,10 +323,12 @@ Automated validation uses Node.js synthetic fixtures and static checks only. No 
 
 | Workflow responsibility | Purpose |
 | --- | --- |
-| Routine CI | Validates the userscript distribution and runs synthetic regressions on a lightweight runner. |
-| **Publish userscript** | Manually triggered from the main branch. Builds and validates the candidate, verifies its exact checksum in a separate publication job, and commits only the compiled userscript when all required checks pass. |
-| **Release validation** | Validates the exact tagged or selected commit and verifies the userscript archive and checksum. |
+| Routine CI | Validates current source and synthetic regressions on a lightweight runner, reusing exact verified builds and successful regression results when available. |
+| **Publish userscript** | Manually triggered from the main branch. Reuses current validated source and regression results when available. Transfers the exact verified userscript to a separate publication job, checks its checksum and version, and commits only the compiled userscript. |
+| **Release validation** | Reuses verified source and successful regressions when available, requires the exact tagged or selected userscript to match that source, and always verifies the archive and checksum. |
 | **Check playback compatibility** | Manually checks endpoint and playlist shapes for a supplied live public channel; it never publishes or changes repository files. Its results do not establish verified playback. |
+
+The build and regression caches are separate and identified by exact input fingerprints, including file paths and contents, Node.js version, platform, compiler and validation tooling. Changes to tests or their fixtures invalidate the regression result without requiring a new production build unless build-validation inputs have also changed. Only successful validations on the main branch save reusable results. Missing or corrupt cache records fall back to fresh validation. The manual workflows provide a **Run fresh validation without using cached results** option.
 
 Open the repository's [Actions tab](https://github.com/reikatze/twitch-continuity/actions) to view available workflows and their results. Live compatibility checks remain separate from routine deterministic validation.
 

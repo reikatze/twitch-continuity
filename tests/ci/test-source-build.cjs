@@ -8,32 +8,33 @@ const path = require('node:path');
 const { assemble, compile } = require('../../tools/build-userscript.cjs');
 const { compact } = require('../../tools/minify-userscript.cjs');
 const { parse, structure } = require('./parse.cjs');
-const { checkPublication, compareVersions } = require('../../tools/check-publication.cjs');
+const { checkPublication, compareVersions, versionOf } = require('../../tools/check-publication.cjs');
 const { validate } = require('./checks.cjs');
 
 const root = path.resolve(__dirname, '../..');
 
-test('source build is deterministic and the candidate passes distribution validation', () => {
-  const first = compile(root);
-  const second = compile(root);
-  assert.deepEqual(second, first);
-  assert.equal(validate(first.output), first.version);
-  assert.match(first.sha256, /^[a-f0-9]{64}$/);
-  // Check the candidate without requiring it to have been published yet.
-  assert(!first.output.includes('__TC_VERSION__'));
-  assert(!first.output.includes('/* @tc:'));
+test('verified production candidate has the source version and resolved templates', () => {
+  // Reproducibility is verified by the cold-build workflow before caching.
+  // Consume the existing candidate instead of compiling the real source again.
+  const candidate = fs.readFileSync(path.join(root, 'twitch-continuity.user.js'));
+  const manifest = JSON.parse(fs.readFileSync(path.join(root, 'src/manifest.json'), 'utf8'));
+  assert.equal(versionOf(candidate), manifest.version);
+  if (process.env.TC_DIGEST) {
+    assert.equal(require('node:crypto').createHash('sha256').update(candidate).digest('hex'), process.env.TC_DIGEST);
+  }
+  assert(!candidate.includes('__TC_VERSION__'));
+  assert(!candidate.includes('/* @tc:'));
 });
 
 test('compact distribution preserves every raw executable token, syntax node and metadata line', () => {
   const readable = assemble(root).output;
-  const { output, bytes, readableBytes } = compile(root);
+  const output = fs.readFileSync(path.join(root, 'twitch-continuity.user.js'), 'utf8');
+  const bytes = Buffer.byteLength(output), readableBytes = Buffer.byteLength(readable);
   const before = parse(readable), after = parse(output);
   assert.deepEqual(after.tokens.map(t => output.slice(t.start, t.end)),
     before.tokens.map(t => readable.slice(t.start, t.end)));
   assert.equal(structure(after.ast), structure(before.ast));
   assert.equal(output.slice(0, after.tokens[0].start), readable.slice(0, before.tokens[0].start));
-  assert.equal(bytes, Buffer.byteLength(output));
-  assert.equal(readableBytes, Buffer.byteLength(readable));
   assert(bytes < readableBytes, 'Production build should be smaller than the readable assembly');
 });
 
@@ -56,6 +57,7 @@ test('compact builder safely handles line-sensitive JavaScript and preserves leg
     ''
   ].join('\n');
   const result = compact(source);
+  assert.equal(compact(source), result, 'Fixture compaction must be deterministic');
   const before = parse(source), after = parse(result);
   assert.equal(structure(after.ast), structure(before.ast));
   assert.deepEqual(after.tokens.map(t => result.slice(t.start, t.end)),

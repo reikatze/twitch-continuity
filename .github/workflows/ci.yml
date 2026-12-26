@@ -9,6 +9,11 @@ on:
       - 'docs/**/*.md'
   pull_request:
   workflow_dispatch:
+    inputs:
+      force_validation:
+        description: Run fresh validation without using cached results
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -44,10 +49,8 @@ jobs:
           fi
       - uses: ./.github/actions/setup-node
         if: steps.scope.outputs.run_tests != 'false'
-      - name: Validate syntax, metadata, version and static credentials
+      - name: Validate current source and regressions
         if: steps.scope.outputs.run_tests != 'false'
-        run: node tests/ci/checks.cjs
-      - name: Run all synthetic regressions and source build tests
-        if: steps.scope.outputs.run_tests != 'false'
-        # Includes test-distribution.cjs, previously run separately.
-        run: node --test --test-concurrency=1 tests/ci/test-*.cjs
+        uses: ./.github/actions/validate-source
+        with:
+          force: ${{ inputs.force_validation || false }}

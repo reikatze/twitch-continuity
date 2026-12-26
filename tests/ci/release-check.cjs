@@ -3,7 +3,14 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const {execFileSync}=require('node:child_process'),zlib=require('node:zlib'),crypto=require('node:crypto');
 const {validate}=require('./checks.cjs');
-const name='twitch-continuity.user.js',bytes=fs.readFileSync(name),version=validate(bytes.toString('utf8'));
+const {versionOf}=require('../../tools/check-publication.cjs');
+const name='twitch-continuity.user.js',bytes=fs.readFileSync(name);
+const verified=process.env.TC_VERIFIED_SHA256;
+if(verified){
+ assert(/^[a-f0-9]{64}$/.test(verified),'Malformed verified digest');
+ assert.equal(crypto.createHash('sha256').update(bytes).digest('hex'),verified,'Release differs from verified candidate');
+}
+const version=verified?versionOf(bytes):validate(bytes.toString('utf8'));
 if(process.env.GITHUB_REF_TYPE==='tag')assert.equal(process.env.GITHUB_REF_NAME,'v'+version,'Tag/version mismatch');
 const committed=execFileSync('git',['show','HEAD:'+name],{maxBuffer:4*1024*1024});
 assert(bytes.equals(committed),'Working tree differs from tagged/checked-out file');

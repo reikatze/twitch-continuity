@@ -2,6 +2,11 @@ name: Publish userscript
 
 on:
   workflow_dispatch:
+    inputs:
+      force_validation:
+        description: Run fresh validation without using cached results
+        type: boolean
+        default: false
 
 # The validation job never has repository write permission.
 permissions:
@@ -17,7 +22,8 @@ jobs:
     runs-on: ubuntu-slim
     timeout-minutes: 10
     outputs:
-      sha256: ${{ steps.digest.outputs.sha256 }}
+      sha256: ${{ steps.validation.outputs.sha256 }}
+      artifact_id: ${{ steps.artifact.outputs.artifact-id }}
     steps:
       - name: Require main
         run: |
@@ -32,23 +38,21 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
       - uses: ./.github/actions/setup-node
-      - name: Compile and minify userscript
-        run: |
-          node tools/build-userscript.cjs
-          node tools/build-userscript.cjs --check
-          node tools/check-publication.cjs
-      - name: Validate generated userscript
-        run: node tests/ci/checks.cjs
-      - name: Run all synthetic regressions and source build tests
-        run: node --test --test-concurrency=1 tests/ci/test-*.cjs
-      - name: Record exact validated bytes
-        id: digest
-        run: |
-          set -euo pipefail
-          node tools/build-userscript.cjs --check
-          sha256sum twitch-continuity.user.js
-          digest="$(sha256sum twitch-continuity.user.js | cut -d ' ' -f 1)"
-          printf 'sha256=%s\n' "$digest" >> "$GITHUB_OUTPUT"
+      - name: Validate current source and regressions
+        id: validation
+        uses: ./.github/actions/validate-source
+        with:
+          force: ${{ inputs.force_validation }}
+      - name: Enforce publication version policy
+        run: node tools/check-publication.cjs
+      - name: Upload exact validated userscript
+        id: artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: validated-userscript-${{ github.run_id }}-${{ github.run_attempt }}
+          path: twitch-continuity.user.js
+          if-no-files-found: error
+          retention-days: 7
 
   publish:
     needs: validate
@@ -64,15 +68,21 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: true
       - uses: ./.github/actions/setup-node
-      - name: Rebuild minified userscript and compare with the tested bytes
+      - name: Download exact validated userscript
+        uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ needs.validate.outputs.artifact_id }}
+          path: ${{ runner.temp }}/tc-publication
+          merge-multiple: true
+      - name: Verify validated bytes and publication version
         env:
           EXPECTED_SHA256: ${{ needs.validate.outputs.sha256 }}
         run: |
           set -euo pipefail
-          node tools/build-userscript.cjs
-          node tools/build-userscript.cjs --check
           [[ "$EXPECTED_SHA256" =~ ^[a-f0-9]{64}$ ]]
-          printf '%s  twitch-continuity.user.js\n' "$EXPECTED_SHA256" | sha256sum --check --strict
+          candidate="$RUNNER_TEMP/tc-publication/twitch-continuity.user.js"
+          printf '%s  %s\n' "$EXPECTED_SHA256" "$candidate" | sha256sum --check --strict
+          cp -- "$candidate" twitch-continuity.user.js
           node tools/check-publication.cjs
       - name: Commit and push only the userscript
         run: |

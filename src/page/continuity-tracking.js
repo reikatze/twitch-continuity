@@ -9,12 +9,24 @@ function createContinuityTracker(clock = () => Date.now(), limit = 100) {
       nativeReady,
       lastLossAt,
       lastLossSource,
+      cooldownAt, cooldownMs, lastSourceLossId,
       ...safe
     } = b;
     return{
       ...safe,
       viewingState: b.endedAt !== undefined ? 'Event ended' : quietAt !== null ? 'Suppressed' : b.quietTailActive ? 'Restored (verified clean tail)' : 'Not suppressed',
       durationSeconds: seconds((b.endedAt ?? now) - b.startedAt),
+      initialBackgroundWaitSeconds: b.initialBackgroundWaitMs === null ? null : seconds(b.initialBackgroundWaitMs),
+      timeToFirstSearchSeconds: b.firstSearchAt === null ? null : seconds(b.firstSearchAt - b.startedAt),
+      firstSearchToCandidateSeconds: b.firstSearchAt === null || b.firstCandidateAt === null ? null : seconds(b.firstCandidateAt - b.firstSearchAt),
+      cooldownWaitSeconds: seconds(cooldownMs + (cooldownAt === null ? 0 : (b.endedAt ?? now) - cooldownAt)),
+      backupAttempts: b.backupAttempts.map(a => ({
+        ...a,
+        selectedToRoutedSeconds: a.routedAt == null ? null : seconds(a.routedAt - a.selectedAt),
+        routedToRenderedSeconds: a.routedAt == null || a.renderedAt == null ? null : seconds(a.renderedAt - a.routedAt),
+        routedToViewingSeconds: a.routedAt == null || a.viewingAt == null ? null : seconds(a.viewingAt - a.routedAt),
+        verifiedToSelectedSeconds: a.verifiedAt == null ? null : seconds(a.selectedAt - a.verifiedAt)
+      })),
       quietSeconds: seconds(quietMs + (quietAt === null ? 0 : now - quietAt)),
       timeToFirstBackupSeconds: b.firstBackupAt === null ? null : seconds(b.firstBackupAt - b.startedAt),
       timeToFirstBackupRoutedSeconds: b.firstBackupAt === null ? null : seconds(b.firstBackupAt - b.startedAt),
@@ -85,11 +97,20 @@ function createContinuityTracker(clock = () => Date.now(), limit = 100) {
         lastQuietTailReleaseAt: null,
         backupSwitches: 0,
         backupLosses: 0,
+        startupBackupLosses: 0,
+        firstSearchAt: null,
+        firstCandidateAt: null,
+        initialBackgroundWaitMs: typeof data.hidden === 'boolean' && !data.hidden ? 0 : null,
+        initiallyHidden: typeof data.hidden === 'boolean' ? data.hidden : null,
+        cooldownAt: null,
+        cooldownMs: 0,
+        backupAttempts: [],
         firstBackupSource: null,
         lastBackupSource: null,
         firstRecoveredSource: null,
         recoveries: [],
         sourceResults: {},
+        lastSourceLossId: null,
         lastLossAt: null,
         lastLossSource: null,
         standbyChecks: 0,
@@ -122,6 +143,39 @@ function createContinuityTracker(clock = () => Date.now(), limit = 100) {
     }
     if (!active || active.channel !== channel) return;
     const b = active, p = b.passRecovery;
+    if (name === 'quiet-start' && b.initiallyHidden === null && typeof data.hidden === 'boolean') {
+      b.initiallyHidden = data.hidden;
+      if (!data.hidden) b.initialBackgroundWaitMs = 0;
+    }
+    if (name === 'foreground-restored' && b.initiallyHidden && b.initialBackgroundWaitMs === null) b.initialBackgroundWaitMs = now - b.startedAt;
+    if (['search-start', 'pass-recovery-checking', 'direct-backup-checking', 'pass-independent-checking', 'standby-check'].includes(name)) b.firstSearchAt ??= now;
+    if (name === 'candidate-found') b.firstCandidateAt ??= now;
+    if (name === 'cooldown-start') b.cooldownAt ??= now;
+    if (name === 'cooldown-end' && b.cooldownAt !== null) {
+      b.cooldownMs += now - b.cooldownAt;
+      b.cooldownAt = null;
+    }
+    if (name === 'backup-selected' && !b.backupAttempts.some(a => a.id === data.id)) {
+      if (b.backupAttempts.length >= 16) b.backupAttempts.shift();
+      b.backupAttempts.push({id: data.id, source: data.type, selectedAt: now, verifiedAt: Number.isFinite(data.verifiedAt) ? data.verifiedAt : null, routedAt: null, renderedAt: null, viewingAt: null, lostAt: null, outcome: 'Selected'});
+    }
+    const attempt = b.backupAttempts.find(a => a.id === data.id);
+    if (attempt) {
+      if (name === 'backup-playing') {attempt.routedAt ??= now; attempt.outcome = 'Routed';}
+      if (name === 'backup-rendered') {
+        attempt.renderedAt ??= now;
+        if (data.viewing) attempt.viewingAt ??= now;
+        attempt.outcome = attempt.viewingAt === null ? 'Rendered' : 'Viewing';
+      }
+      if (name === 'quiet-release' && data.verifiedProgress && data.playback === 'backup') {
+        attempt.viewingAt ??= now;
+        attempt.outcome = 'Viewing';
+      }
+      if (name === 'backup-loss' && attempt.lostAt === null) {
+        attempt.lostAt = now;
+        attempt.outcome = attempt.viewingAt !== null ? 'Lost after viewing' : attempt.renderedAt !== null ? 'Lost before viewing' : 'Lost before render';
+      }
+    }
     if (name === 'pass-recovery-checking') {p.rounds++; if (data.reduced) p.reducedRounds++;}
     if (name === 'pass-recovery-unavailable') p.unavailable++;
     if (name === 'pass-catalog-check') {
@@ -167,15 +221,20 @@ function createContinuityTracker(clock = () => Date.now(), limit = 100) {
         checked: 0,
         routeLosses: 0
       };
-      if (data.kind === 'route-loss') item.routeLosses++; else {
+      if (data.kind === 'route-loss') {
+        if (data.routeId == null || b.lastSourceLossId !== data.routeId) item.routeLosses++;
+        b.lastSourceLossId = data.routeId ?? null;
+      } else {
         if (data.kind === 'preferred') item.preferredRounds++; else if (data.kind === 'standby') item.standbyRounds++; else if (data.kind?.startsWith('pass-')) item.optionalRounds++; else item.fullRounds++;
         item.checked += Number(data.checked) || 0;
         if (data.clean === true) item.cleanRounds++; else item.failedRounds++;
       }
     }
+    if (name === 'source-restored') b.lastSourceLossId = null;
     if (name === 'standby-check') b.standbyChecks++;
     if (name === 'backup-loss') {
       b.backupLosses++;
+      if (data.startup) b.startupBackupLosses++;
       b.lastLossAt = now;
       b.lastLossSource = source;
     }

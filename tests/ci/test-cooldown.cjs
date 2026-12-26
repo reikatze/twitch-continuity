@@ -98,19 +98,32 @@ async function testEngine(){
  events.length=0;assert.equal(await(await scope.fetch(root)).text(),master);assert(events.some(x=>x.routeEvent==='master-routed'&&x.id===8));
  console.log('PASS: actual no-store native refetch, token-associated master/codec validation, clean/advancing guard, expiry and second check before reset');
 }
-async function pageIntegration(){
+async function pageIntegration({early=false,hidden=false,sameSource=false,failedReset=false,reject=false}={}){
  const deps=script.slice(findAnchor(script, 'function createCooldownCandidateQueue('),findAnchor(script, '\nfunction publishRoute('));
  const body=script.slice(findAnchor(script, 'function requestDelayed('),findAnchor(script, '\nfunction endRoute('));
  const f=clockFixture(),events=[],resetCalls=[],verified=[];
- const routeState={current:null,reverifyCooldownCandidate:async(c,signal)=>{verified.push({c,at:f.now(),signal});return {candidate:{...c,cooldownReverified:true,verifiedAt:f.now()}};}};
+ const routeState={current:null,recoverySearch:early?{id:5,channel:"test",at:start,until:start+12000,type:sameSource?"autoplay":"embed",tokenRef:sameSource?"token-1":"old",resetReturnedAt:failedReset?undefined:start+100}:null,reverifyCooldownCandidate:async(c,signal)=>{verified.push({c,at:f.now(),signal});return reject?{reason:"Continuity markers returned"}:{candidate:{...c,cooldownReverified:true,verifiedAt:f.now()}};}};
  const metrics={cooldownCandidatesQueued:0,cooldownCandidatesUpdated:0,cooldownCandidatesCancelled:0,cooldownRechecks:0,cooldownVerified:0,cooldownRejected:0,cooldownSwitches:0,cooldownRouted:0};
  const playbackState=new Map([['test',{kind:'native-continuity'}]]);
  const ctx={AbortController,Date:{now:f.now},setTimeout:f.schedule,clearTimeout:f.cancel,routeState,routeCooldown:start+12000,routeId:5,
   returningChannel:'',ALLOW_INDEPENDENT_BACKUP:true,currentChannel:()=> 'test',playbackState,performanceTotals:metrics,
   performance:{now:f.now},debugLog:{alias:()=> 'channel-1'},debug:(name,data)=>events.push({name,data,at:f.now()}),
-  findReset:()=>()=>resetCalls.push(f.now()),protect:()=>{},mainVideo:()=>({}),nativeReturnHold:new Map(),shieldChannel:()=>{},publishRoute:()=>{},
+  findReset:()=>()=>resetCalls.push(f.now()),protect:()=>{},mainVideo:()=>({readyState:3,paused:false}),shielded:true,playbackContext:()=>({hidden,pip:false}),nativeReturnHold:new Map(),shieldChannel:()=>{},publishRoute:()=>{},
   status:'',routePhase:'',routeSince:0};
  const api=vm.runInNewContext(deps+'\n'+body+'\n({requestDelayed,cooldownQueue})',ctx);
+ if(early){
+  await f.to(start+1000);api.requestDelayed(cand(f.now()));
+  assert(routeState.recoverySearch.queuedUntil>f.now());
+  const accelerated=!hidden&&!sameSource&&!failedReset;
+  const target=start+(accelerated?3000:12000);
+  await f.to(target-1);assert.equal(verified.length,0);
+  await f.to(target);assert.equal(verified.length,1);
+  if(reject){assert(!routeState.current);assert.equal(routeState.recoverySearch.queuedUntil,0);assert(!api.cooldownQueue.pending());return;}
+  assert(routeState.current?.cooldownReverified);
+  await f.to(target+100);assert.deepEqual(resetCalls,[target+100]);
+  assert.equal(events.some(x=>x.name==='route-cooldown-accelerated'),accelerated);
+  return;
+ }
  await f.to(start+8132);api.requestDelayed(cand(f.now()));
  await f.to(start+11535);api.requestDelayed(cand(f.now(),{verifiedSeq:102}));
  assert(!routeState.current);assert.equal(resetCalls.length,0);
@@ -122,4 +135,4 @@ async function pageIntegration(){
  assert(!events.some(x=>JSON.stringify(x).includes('PRIVATE_SIGNATURE')));
  console.log('PASS: actual page cooldown/requestDelayed integration starts reset 100 ms after verification, not before expiry, logs without signed URL');
 }
-Promise.all([testQueue(),testEngine(),pageIntegration()]).catch(e=>{console.error(e);process.exitCode=1});
+Promise.all([testQueue(),testEngine(),pageIntegration(),pageIntegration({early:true}),pageIntegration({early:true,hidden:true}),pageIntegration({early:true,sameSource:true}),pageIntegration({early:true,failedReset:true}),pageIntegration({early:true,reject:true})]).catch(e=>{console.error(e);process.exitCode=1});

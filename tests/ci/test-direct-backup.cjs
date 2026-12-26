@@ -96,6 +96,14 @@ async function setup(config={},context={}){
   assert.equal(g.event('direct-backup-ready').length,0);assert.equal(g.event('failed').length,0);
   console.log('PASS: changing visibility or route cancels in-flight direct recovery without obsolete route promotion');
  }
+ {
+  const f=fixture(false,{standbys:[]});await f.read(ROOT);await f.read(anchor.url);
+  f.advance(4000);policy(f);
+  for(const b of choices)f.body.set(b.url,media(102,4000,true));
+  await f.read(anchor.url);await f.read(anchor.url);
+  assert.equal(f.events.filter(e=>e.sourceRetry&&e.kind==='route-loss'&&e.type==='embed').length,1,'catalog loss attributed once before fallback');
+  console.log('PASS: marked backup catalog loss updates source reliability once');
+ }
  async function setupPass(config={},nativePinned=true,overrides={}){
   const f=fixture(nativePinned,overrides,false,config);await f.read(ROOT);await f.read(anchor.url);
   f.advance(4000);policy(f,{hidden:true,preserve:true});
@@ -177,6 +185,7 @@ async function setup(config={},context={}){
    f.body.set(independent.url,media(103+i*3,offset,true));
    await f.read(anchor.url);await wait(40);
   }
+  assert.equal(f.events.filter(e=>e.sourceRetry&&e.kind==='route-loss'&&e.type==='embed').length,1,'confirmed loss counted once across repeated marked checks');
   const rounds=f.event('pass-recovery-checking');
   assert.equal(rounds.length,7);
   assert.deepEqual(rounds.map(e=>e.reduced),[false,false,false,true,true,false,true]);

@@ -53,6 +53,15 @@ async function priorityAfterLoss(){
  assert.equal(f.events.filter(e=>e.sweepStarted&&e.lossPriority).length,3);
  console.log('PASS: actual loss-priority burst gives three full sweeps, while retaining ordinary cadence and normal rotation afterward');
 }
+async function retainedSearch(){
+ const f=fixture(()=>false);await f.master(1);
+ f.state.recoverySearch={id:41,channel:'test',at:now,until:now+12000,queuedUntil:now+8000};
+ const read=()=>f.scope.fetch(url('native-1-1080'));
+ await read();now+=2500;await read();assert.equal(f.events.filter(e=>e.sweepStarted).length,0);
+ f.state.recoverySearch.queuedUntil=0;await read();assert.equal(f.events.filter(e=>e.sweepStarted).length,1);
+ assert(f.events.filter(e=>e.sourcePriority&&e.kind==='ranking-update').length<=1);
+ console.log('PASS: retained candidate suspends sweeps and rejection resumes discovery with batched rankings');
+}
 async function sustainedSearch(){
  const f=fixture(()=>false,{mode:'adaptive'});await f.master(1);
  const read=()=>f.scope.fetch(url('native-1-1080'));
@@ -75,10 +84,10 @@ async function sustainedSearch(){
  assert(f.events.some(e=>e.routeCandidate&&e.type==='popout'),'a clean sampled source still routes promptly');
  console.log('PASS: all-marked full sweeps reduce parallel fanout, preserve periodic full coverage, selectively refresh masters and consolidate adaptive progress');
 }
-async function rapidStandby(cleanOnRecheck){
+async function rapidStandby(cleanOnRecheck,confirmed=true){
  const f=fixture(t=>!t.startsWith('native'));await f.master(1);await f.scope.fetch(url('native-1-1080'));
  const c=f.events.find(e=>e.routeCandidate);assert(c&&c.standbys.length);
- f.state.current={...c,id:99,playbackConfirmed:true};await f.master(2);
+ f.state.current={...c,id:99,playbackConfirmed:confirmed};await f.master(2);
  const next=c.standbys[0], name=new URL(next.variant).pathname.split('/').at(-1).replace('.m3u8','');
  let checks=0;f.setClean(t=>t===name&&(++checks===1||cleanOnRecheck));
  now+=1000;await f.scope.fetch(c.variant);
@@ -120,7 +129,7 @@ async function cancellationRound(){
  emit('continuity-event',{'\x70\x72\x65\x52\x6f\x6c\x6c':false});emit('source-retry',{type:'embed',kind:'full',clean:true,checked:3});t=1500;emit('backup-playing',{type:'embed'});t=6000;emit('backup-loss',{type:'embed'});emit('source-retry',{type:'embed',kind:'route-loss',clean:false,checked:1});emit('source-retry',{type:'embed',kind:'preferred',clean:false,checked:2});emit('source-retry',{type:'popout',kind:'preferred',clean:true,checked:2});t=10000;emit('backup-playing',{type:'popout'});
  const x=b.snapshot().active;assert.equal(x.firstBackupSource,'embed');assert.equal(x.lastBackupSource,'popout');assert.equal(x.firstRecoveredSource,'popout');assert.equal(x.backupLosses,1);assert.equal(x.recoveries[0].seconds,4);assert.equal(x.sourceResults.embed.routeLosses,1);assert.equal(x.sourceResults.embed.failedRounds,1);assert.equal(x.sourceResults.popout.cleanRounds,1);
 }
-console.log('PASS: per-break source-specific recovery metrics');
+console.log('PASS: per-event source-specific recovery metrics');
 {
  let t=0;const trackerInstance=tracker(()=>t),emit=(name,data={})=>trackerInstance.observe(name,'channel-1',data);
  emit('continuity-event');emit('quiet-start');t=1000;
@@ -188,7 +197,7 @@ async function discoveryCatalog(){
  assert(f.events.some(e=>e.routeEvent==='catalog-ready'&&e.id===51&&e.count>=3));
  console.log('PASS: real backup discovery retains only the selected original source master group, and fresh reset exposes multiple verified choices');
 }
-(async()=>{await discoveryCatalog();await idleRediscovery();await routedIdle();await cancellationRound();await rotation();await priorityAfterLoss();await sustainedSearch();await rapidStandby(true);await rapidStandby(false);await secondWave();await secondWave(true);console.log('PASS: rotating quick searches discover Popout early, temporary failure penalty resets on native clean, full sweep coverage, fifth/sixth standby checks and bounded shared deadline');})().catch(e=>{console.error(e);process.exitCode=1;});
+(async()=>{await discoveryCatalog();await idleRediscovery();await routedIdle();await cancellationRound();await rotation();await priorityAfterLoss();await sustainedSearch();await rapidStandby(true);await rapidStandby(false);await rapidStandby(true,false);await retainedSearch();await secondWave();await secondWave(true);console.log('PASS: rotating quick searches discover Popout early, temporary failure penalty resets on native clean, full sweep coverage, fifth/sixth standby checks and bounded shared deadline');})().catch(e=>{console.error(e);process.exitCode=1;});
 
 {
  const t=tracker(()=>now);
@@ -212,4 +221,10 @@ async function discoveryCatalog(){
  const x=b.snapshot().completed[0];assert.equal(x.timeToFirstBackupRoutedSeconds,.8);assert.equal(x.timeToFirstBackupRenderedSeconds,2.5);assert.equal(x.timeToFirstBackupUnsuppressedSeconds,3);
  assert.equal(x.firstBackupRenderedHeight,1080);assert.equal(x.nativeHeight,1080);assert.equal(x.renderedHeight,1080);
  console.log('PASS: separately measured backup routing, rendering, unsuppressed viewing and restored native height');
+}
+
+{
+ let t=0;const b=tracker(()=>t),emit=(n,d={})=>b.observe(n,'channel-1',d);
+ emit('continuity-event',{hidden:true});t=2000;emit('foreground-restored');emit('search-start');t=2500;emit('candidate-found');emit('cooldown-start');t=4000;emit('cooldown-end');emit('backup-selected',{id:1,type:'embed',verifiedAt:2500});t=4500;emit('backup-playing',{id:1,type:'embed'});t=5000;emit('backup-loss',{id:1,type:'embed',startup:true});t=5500;emit('backup-selected',{id:2,type:'popout',verifiedAt:5500});t=6000;emit('backup-playing',{id:2,type:'popout'});t=7000;emit('backup-rendered',{id:2,viewing:false});t=7500;emit('quiet-release',{id:2,verifiedProgress:true,playback:'backup'});
+ const x=b.snapshot().active;assert.equal(x.initialBackgroundWaitSeconds,2);assert.equal(x.firstSearchToCandidateSeconds,.5);assert.equal(x.cooldownWaitSeconds,1.5);assert.equal(x.startupBackupLosses,1);assert.equal(x.backupAttempts[0].outcome,'Lost before render');assert.equal(x.backupAttempts[1].routedToRenderedSeconds,1);assert.equal(x.backupAttempts[1].routedToViewingSeconds,1.5);
 }

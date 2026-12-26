@@ -317,6 +317,17 @@
     });
   }
 
+  let recordedLossId = null;
+  function recordRoutedLoss(route, info) {
+    if (route.nativePinned || !info.hasContinuityMarkers || recordedLossId === route.id) return;
+    recordedLossId = route.id;
+    const root = roots.get(route.channel);
+    if (root) {
+      learnSource(root, route.type, false, true);
+      noteRetry(root, route.type, false, 'route-loss', 1, true, route.id);
+    }
+  }
+
   function beginBackgroundPass(route, member, order, info) {
     if (member && catalogBinding?.id === route.id) {
       if (order && order < catalogBinding.serial) return false;
@@ -328,7 +339,7 @@
     backgroundPassId = route.id;
     if (first) {
       resumeNativeReturnMonitoring(route, 'Current source entered marked pass-through');
-      if (!route.nativePinned) noteRetry(roots.get(route.channel), route.type, false, 'route-loss', 1);
+      recordRoutedLoss(route, info);
     }
     if (first) {
       routedProgress?.probeController?.abort();
@@ -350,6 +361,7 @@
   function endBackgroundPass(route) {
     if (backgroundPassId !== route.id) return;
     backgroundPassId = null;
+    if (recordedLossId === route.id) recordedLossId = null;
     if (passProbe?.id === route.id) passProbe = null;
     if (nativeMonitorOptionalId === route.id) cancelNativeMonitorRound();
     if (directBackupJob?.optional && directBackupJob.id === route.id) directBackupJob.controller.abort();

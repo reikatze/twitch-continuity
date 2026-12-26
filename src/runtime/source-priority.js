@@ -76,7 +76,7 @@
     return selected;
   }
 
-  function noteRetry(root, type, clean, kind, checked) {
+  function noteRetry(root, type, clean, kind, checked, publish = true, routeId = null) {
     if (!root || ![...types, ...secondaryTypes, 'native-variants'].includes(type)) return;
     const state = retryState(root), old = state.streak.get(type) || 0;
     const prev = state.last.get(type), now = Date.now();
@@ -90,6 +90,7 @@
       type,
       kind,
       checked,
+      routeId,
       clean: !!clean,
       failureStreak: streak,
       baseScore: Math.round(sourceScore(root, type) * 100),
@@ -97,14 +98,14 @@
       effectiveScore: Math.round(retryScore(root, type) * 100),
       result: clean ? 'Clean source verified' : 'No verified clean candidate'
     });
-    publishRetryPriority(root);
+    if (publish) publishRetryPriority(root);
   }
 
-  function learnSource(root, type, success) {
+  function learnSource(root, type, success, force = false) {
     const history = sourceHistory(root, type);
     if (!root.lastLearnAt) root.lastLearnAt = new Map();
     const now = Date.now(), previous = root.lastLearnAt.get(type);
-    if (previous !== undefined && now - previous < 1500 && history.length) {
+    if (!force && previous !== undefined && now - previous < 1500 && history.length) {
       if (!success || history.at(-1)) return;
       history[history.length - 1] = true;
     } else {

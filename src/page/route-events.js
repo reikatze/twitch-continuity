@@ -1,6 +1,11 @@
 function handleRouteEvent(event) {
   const route = routeState.current;
   if (!route || route.id !== event.id || route.channel !== event.channel || currentChannel() !== route.channel) return;
+  function noteLoss() {
+    if (route.nativePinned || route.lossRecordedId === route.id) return;
+    route.lossRecordedId = route.id;
+    trackContinuity('backup-loss', {id: route.id, type: route.type, startup: !route.playbackConfirmed}, route.channel);
+  }
   if (event.routeEvent === 'background-pass') {
     const first = !route.backgroundPass;
     route.backgroundPass = true;
@@ -10,7 +15,7 @@ function handleRouteEvent(event) {
     if (first) {
       if (typeof backgroundGate !== 'undefined') backgroundGate.pass(true, route.id);
       trackContinuity('continuity-event', event, route.channel);
-      if (!route.nativePinned) trackContinuity('backup-loss', {type: route.type}, route.channel);
+      noteLoss();
       status = 'Retaining existing player through interruption';
       routePhase = 'Native media progressing through interruption';
     }
@@ -22,6 +27,8 @@ function handleRouteEvent(event) {
   if (event.routeEvent === 'background-pass-ended') {
     if (route.backgroundPass && typeof backgroundGate !== 'undefined') backgroundGate.pass(false, route.id);
     route.backgroundPass = false;
+    route.lossRecordedId = null;
+    trackContinuity('source-restored', {id: route.id}, route.channel);
     route.recovering = false;
     routeSince = Date.now();
     if (route.nativePinned) trackContinuity('native-clean', {nativeHeight: route.activeRenditionHeight || route.nativeHeight}, route.channel);
@@ -58,7 +65,7 @@ function handleRouteEvent(event) {
       routePhase = status;
       if (event.roll || /gained Continuity markers/i.test(event.reason || '')) {
         trackContinuity('continuity-event', event, route.channel);
-        if (!route.nativePinned) trackContinuity('backup-loss', {type: route.type}, route.channel);
+        noteLoss();
       }
       shieldChannel(route.channel, event.roll === '\x70\x72\x65\x2d\x72\x6f\x6c\x6c');
       protect(mainVideo(), route.channel, performance.now());
@@ -95,8 +102,10 @@ function handleRouteEvent(event) {
       ...next,
       channel: route.channel,
       id: ++routeId,
+      routedAt: 0,
       nativePinned: false,
       directBackup: true,
+      verifiedAt: event.verifiedAt,
       returnAfter,
       playing: false,
       \u0070\u0072\u0065Roll: !!event.\u0070\u0072\u0065Roll
@@ -136,6 +145,7 @@ function handleRouteEvent(event) {
       ...route,
       ...next,
       id: ++routeId,
+      routedAt: 0,
       backgroundHeld: false,
       backgroundPass: false,
       foregroundRecoveryAt: 0,
@@ -206,6 +216,7 @@ function handleRouteEvent(event) {
       ...route,
       ...next,
       id: ++routeId,
+      routedAt: 0,
       backgroundHeld: false,
       backgroundPass: false,
       foregroundRecoveryAt: 0,
@@ -261,7 +272,7 @@ function handleRouteEvent(event) {
       status = 'Checking recent backup alternatives';
       routePhase = status;
       trackContinuity('continuity-event', event, route.channel);
-      trackContinuity('backup-loss', {type: route.type}, route.channel);
+      noteLoss();
       shieldChannel(route.channel, event.\u0070\u0072\u0065Roll === true);
       protect(mainVideo(), route.channel, performance.now());
       publishRoute();
@@ -284,6 +295,7 @@ function handleRouteEvent(event) {
       ...route,
       ...next,
       id: ++routeId,
+      routedAt: 0,
       backgroundHeld: false,
       backgroundPass: false,
       foregroundRecoveryAt: 0,
@@ -328,13 +340,14 @@ function handleRouteEvent(event) {
     route.stagnantEdge = undefined;
     if (!route.playing) {
       route.playing = true;
+      route.routedAt = Date.now();
       if (route.cooldownReverified) {
         performanceTotals.cooldownRouted++;
         route.cooldownReverified = false;
         debug('route-cooldown-routed', {id: route.id, channel: debugLog.alias(route.channel), type: route.type, label: route.label});
       }
       if (!route.nativePinned) {
-        trackContinuity('backup-playing', {standby: !!route.standbySwitch, type: route.type}, route.channel);
+        trackContinuity('backup-playing', {id: route.id, standby: !!route.standbySwitch, type: route.type}, route.channel);
         if (route.standbySwitch) {
           standbySwitches++;
           route.standbySwitch = false;
@@ -388,6 +401,7 @@ function handleRouteEvent(event) {
       ...route,
       ...event.candidate,
       id: ++routeId,
+      routedAt: 0,
       backgroundHeld: false,
       backgroundPass: false,
       foregroundRecoveryAt: 0,
@@ -438,6 +452,7 @@ function handleRouteEvent(event) {
       ...route,
       ...next,
       id: ++routeId,
+      routedAt: 0,
       backgroundHeld: false,
       backgroundPass: false,
       foregroundRecoveryAt: 0,
@@ -511,6 +526,7 @@ function handleRouteEvent(event) {
       ...route,
       ...next,
       id: ++routeId,
+      routedAt: 0,
       backgroundHeld: false,
       backgroundPass: false,
       foregroundRecoveryAt: 0,
@@ -551,7 +567,7 @@ function handleRouteEvent(event) {
   if (event.routeEvent === 'failed') {
     if (event.roll || /gained Continuity markers/i.test(event.reason || '')) {
       trackContinuity('continuity-event', event, route.channel);
-      if (!route.nativePinned && !route.recovering && /gained Continuity markers/i.test(event.reason || '')) trackContinuity('backup-loss', {type: route.type}, route.channel);
+      if (/gained Continuity markers/i.test(event.reason || '')) noteLoss();
     }
     endRoute(event.reason + '; returning to native', false, event.\u0070\u0072\u0065Roll);
   }

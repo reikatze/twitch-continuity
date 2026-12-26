@@ -1,4 +1,9 @@
 function publishRoute() {
+  const route = routeState.current;
+  if (route && !route.nativePinned && route.attemptSelectedId !== route.id) {
+    route.attemptSelectedId = route.id;
+    if (typeof trackContinuity === 'function') trackContinuity('backup-selected', {id: route.id, type: route.type, verifiedAt: route.verifiedAt}, route.channel);
+  }
   routeState.cancelObsolete?.();
   if (typeof publishDiagnosticPolicy === 'function') {
     const channel = currentChannel(), id = routeState.current?.id ?? null;

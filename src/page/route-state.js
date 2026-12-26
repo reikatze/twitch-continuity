@@ -10,16 +10,18 @@ function createCooldownCandidateQueue({
   schedule = setTimeout,
   cancelTimer = clearTimeout,
   deadline,
+  acceptDue = () => false,
   block,
   verify,
   ready,
   emit
 }) {
-  let pending = null, timer = null, inflight = null;
+  let pending = null, timer = null, inflight = null, armedAt = null;
   function disarm() {
     if (timer !== null) {
       cancelTimer(timer);
       timer = null;
+      armedAt = null;
     }
   }
   function cancel(reason) {
@@ -43,11 +45,16 @@ function createCooldownCandidateQueue({
     return(next.candidateHeight || 0) > (old.candidateHeight || 0) || (next.candidateHeight || 0) === (old.candidateHeight || 0) && ((next.candidateFps || 0) > (old.candidateFps || 0) || (next.candidateFps || 0) === (old.candidateFps || 0) && next.verifiedAt >= old.verifiedAt);
   }
   function arm() {
-    if (timer !== null || inflight || !pending) return;
+    if (inflight || !pending) return;
+    const at = deadline(pending);
+    if (timer !== null && armedAt === at) return;
+    disarm();
+    armedAt = at;
     timer = schedule(() => {
       timer = null;
+      armedAt = null;
       void flush();
-    }, Math.max(0, deadline() - clock()));
+    }, Math.max(0, at - clock()));
   }
   async function flush() {
     const entry = pending;
@@ -61,7 +68,7 @@ function createCooldownCandidateQueue({
       cancel('Candidate descriptor expired');
       return;
     }
-    if (clock() < deadline()) {
+    if (clock() < deadline(entry)) {
       arm();
       return;
     }
@@ -81,7 +88,7 @@ function createCooldownCandidateQueue({
       cancel(changed);
       return;
     }
-    if (clock() < deadline()) {
+    if (clock() < deadline(entry)) {
       arm();
       return;
     }
@@ -95,7 +102,7 @@ function createCooldownCandidateQueue({
     ready(result.candidate);
   }
   function offer(candidate) {
-    if (!candidate?.variant || !candidate.master || !validAge(candidate) || block(candidate) || clock() >= deadline()) return false;
+    if (!candidate?.variant || !candidate.master || !validAge(candidate) || block(candidate) || clock() >= deadline(candidate) && !acceptDue(candidate)) return false;
     if (pending && pending.channel !== candidate.channel) cancel('Channel changed');
     if (pending && !preferred(candidate, pending)) return true;
     const update = !!pending;
@@ -111,7 +118,7 @@ function createCooldownCandidateQueue({
   function check() {
     if (pending) {
       const reason = block(pending);
-      if (reason) cancel(reason); else if (!validAge(pending)) cancel('Candidate descriptor expired');
+      if (reason) cancel(reason); else if (!validAge(pending)) cancel('Candidate descriptor expired'); else arm();
     }
   }
   return{offer, cancel, check, pending: () => !!pending};
@@ -126,11 +133,20 @@ function cooldownBlock(candidate) {
   if (playbackState.get(candidate.channel)?.kind !== 'native-continuity') return'Native playback no longer needs recovery';
   return'';
 }
+let acceleratedRecoveryChannel = '', acceleratedRecoveryAt = -Infinity;
+
+function earlyRecoveryEligible(candidate) {
+  const loss = routeState.recoverySearch, now = Date.now();
+  if (!loss || loss.channel !== candidate.channel || now >= loss.until || !Number.isFinite(loss.resetReturnedAt) || candidate.type === loss.type || !candidate.tokenRef || candidate.tokenRef === loss.tokenRef || acceleratedRecoveryChannel === candidate.channel && now - acceleratedRecoveryAt < 30000 || cooldownBlock(candidate)) return false;
+  const v = mainVideo(), c = playbackContext(v);
+  return !!(shielded && v && !c.hidden && !c.pip && !v.paused && !v.seeking && !v.ended && v.readyState >= 2);
+}
 const cooldownQueue = createCooldownCandidateQueue({
-  deadline: () => routeCooldown,
+  deadline: candidate => earlyRecoveryEligible(candidate) ? Math.min(routeCooldown, routeState.recoverySearch.at + 3000) : routeCooldown,
+  acceptDue: candidate => Date.now() < routeCooldown && earlyRecoveryEligible(candidate),
   block: cooldownBlock,
   verify: (candidate, signal) => routeState.reverifyCooldownCandidate?.(candidate, signal),
-  ready: candidate => requestDelayed(candidate),
+  ready: candidate => requestDelayed({...candidate, acceleratedRecovery: Date.now() < routeCooldown && earlyRecoveryEligible(candidate)}),
   emit: (kind, candidate, reason) => {
     const counter = {
       queued: 'cooldownCandidatesQueued',
@@ -141,6 +157,13 @@ const cooldownQueue = createCooldownCandidateQueue({
       rejected: 'cooldownRejected'
     }[kind];
     if (counter) performanceTotals[counter]++;
+    const loss = routeState.recoverySearch;
+    if (loss?.channel === candidate.channel) {
+      const retained = ['queued', 'updated', 'recheck'].includes(kind);
+      loss.queuedUntil = retained ? Math.min(routeCooldown + 2000, candidate.verifiedAt + 20000) : 0;
+      publishRoute();
+    }
+    if (typeof trackContinuity === 'function' && (kind === 'queued' || ['verified', 'rejected', 'cancelled'].includes(kind))) trackContinuity(kind === 'queued' ? 'cooldown-start' : 'cooldown-end', {}, candidate.channel);
     debug('route-cooldown-' + kind, {
       channel: debugLog.alias(candidate.channel),
       type: candidate.type,

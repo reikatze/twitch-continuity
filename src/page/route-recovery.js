@@ -22,7 +22,8 @@ function requestDelayed(event) {
     });
     return;
   }
-  if (Date.now() < routeCooldown) {
+  const early = Date.now() < routeCooldown && event.acceleratedRecovery === true && event.cooldownReverified === true && Date.now() - event.verifiedAt >= 0 && Date.now() - event.verifiedAt <= 2000 && earlyRecoveryEligible({...event, channel}) && Date.now() >= routeState.recoverySearch.at + 3000;
+  if (Date.now() < routeCooldown && !early) {
     if (!cooldownQueue.offer({...event, channel})) debug('route-candidate-declined', {
       channel: debugLog.alias(channel),
       tokenRef: event.tokenRef,
@@ -44,6 +45,11 @@ function requestDelayed(event) {
   if (carrying && carryVideo?.paused && !routeRenderWatchdog.wantsPlayback(channel)) return;
   if (carrying && backgroundRestartGuard.recent(carryVideo, null, performance.now()) && (!Number.isFinite(event.verifiedAt) || Date.now() - event.verifiedAt < 0 || Date.now() - event.verifiedAt > 2000)) return;
   const route = {...event, channel, id: ++routeId, returnAfter: nativeReturnHold.get(channel) || 0};
+  if (early) {
+    acceleratedRecoveryChannel = channel;
+    acceleratedRecoveryAt = Date.now();
+    debug('route-cooldown-accelerated', {id: route.id, type: route.type, elapsed: acceleratedRecoveryAt - routeState.recoverySearch.at});
+  }
   if (event.cooldownReverified) {
     performanceTotals.cooldownSwitches++;
     debug('route-cooldown-switch', {id: route.id, channel: debugLog.alias(channel), type: route.type, label: route.label});
@@ -59,6 +65,15 @@ function requestDelayed(event) {
   publishRoute();
   setTimeout(() => {
     if (routeState.current?.id !== route.id || currentChannel() !== channel) return;
+    if (early) {
+      const v = mainVideo(), c = playbackContext(v);
+      if (!shielded || c.hidden || c.pip || !v || v.paused || v.seeking || v.ended || v.readyState < 2) {
+        routeState.current = null;
+        playbackState.set(channel, last);
+        publishRoute();
+        return;
+      }
+    }
     if (carrying) {
       const c = playbackContext(carryVideo);
       if (carryVideo?.paused && !routeRenderWatchdog.wantsPlayback(channel) || (c.pip || c.hidden) && backgroundRestartGuard.recent(carryVideo, null, performance.now())) {
@@ -151,7 +166,7 @@ function endRoute(reason, goLive, \u0070\u0072\u0065RollOverride) {
   }
   if (route.nativePinned) nativeReturnHold.set(route.channel, Date.now() + 30000);
   const lostAt = Date.now();
-  routeState.recoverySearch = !goLive && !route.nativePinned ? {id: route.id, channel: route.channel, at: lostAt, until: lostAt + 12000} : null;
+  routeState.recoverySearch = !goLive && !route.nativePinned ? {id: route.id, channel: route.channel, type: route.type, tokenRef: route.tokenRef, at: lostAt, until: lostAt + 12000} : null;
   routeState.current = null;
   publishRoute();
   routeCooldown = lostAt + (goLive ? 0 : route.nativePinned ? 0 : 12000);
@@ -168,6 +183,7 @@ function endRoute(reason, goLive, \u0070\u0072\u0065RollOverride) {
       debug('player-reset-request', {kind: 'native', id: route.id});
       reset();
       debug('player-reset-returned', {kind: 'native', id: route.id});
+      if (routeState.recoverySearch?.id === route.id) routeState.recoverySearch.resetReturnedAt = Date.now();
       if (goLive) liveReturns++;
     } catch {
       debug('player-reset-failed', {kind: 'native', id: route.id});

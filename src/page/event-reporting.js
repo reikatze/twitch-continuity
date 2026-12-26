@@ -52,6 +52,8 @@ const report = (event, origin = 'page', at) => {
   if (event?.id != null && event.id === routeState.current?.id && event.channel === currentChannel() && event.channel === routeState.current?.channel) {
     if (event.catalogFallbackCheck && event.kind === 'optional') trackContinuity('pass-catalog-check', event, event.channel);
     if (['pass-recovery-checking', 'pass-recovery-unavailable'].includes(event.routeEvent)) trackContinuity(event.routeEvent, event, event.channel);
+    if (event.routeEvent === 'direct-backup-checking') trackContinuity('direct-backup-checking', event, event.channel);
+    if (['direct-backup-ready', 'standby-ready', 'pass-standby-ready'].includes(event.routeEvent)) trackContinuity('candidate-found', event, event.channel);
     if (event.kind === 'optional' && ['direct-backup-checking', 'direct-backup-ready', 'direct-backup-exhausted'].includes(event.routeEvent)) trackContinuity(event.routeEvent.replace('direct-backup', 'pass-independent'), event, event.channel);
   }
   if (event?.idleSearchResult) {
@@ -67,6 +69,7 @@ const report = (event, origin = 'page', at) => {
       performanceTotals.idleSearchCandidates++;
       idleSearchCoordinator.finish(event.idleSearchId, event.channel, origin, 'Verified candidate delivered');
     }
+    trackContinuity('candidate-found', event, event.channel);
     requestDelayed(event);
     if (typeof signalMonitor === 'function') signalMonitor(true);
     return;
@@ -190,8 +193,12 @@ const report = (event, origin = 'page', at) => {
     if (event.playback === 'native-continuity') idleSearchOwner = {channel, origin};
     if (typeof idleSearchCoordinator !== 'undefined') idleSearchCoordinator.stop('Player playlist activity resumed');
     if (event.playback !== 'native-continuity' && typeof cooldownQueue !== 'undefined') cooldownQueue.check();
+    if (event.playback === 'clean' && routeState.recoverySearch?.channel === channel) {
+      routeState.recoverySearch = null;
+      publishRoute();
+    }
     if (typeof signalMonitor === 'function') signalMonitor(old?.kind !== event.playback);
-    if (event.playback === 'native-continuity') trackContinuity('continuity-event', {\u0070\u0072\u0065Roll}, channel); else if (event.playback === 'clean') trackContinuity('native-clean', {nativeHeight: event.nativeHeight}, channel);
+    if (event.playback === 'native-continuity') trackContinuity('continuity-event', {\u0070\u0072\u0065Roll, hidden: document.hidden}, channel); else if (event.playback === 'clean') trackContinuity('native-clean', {nativeHeight: event.nativeHeight}, channel);
     if (event.playback === 'native-continuity' && channel === currentChannel()) protect(mainVideo(), channel, performance.now());
   }
   if (event.replaced === true && typeof event.channel === 'string') {

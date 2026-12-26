@@ -249,9 +249,11 @@
         }));
       })), directBackupBudget);
       if (current()) for (const [type, e] of evidence) {
-        if (e.clean || e.total > 0 && e.marked === e.total) noteRetry(root, type, e.clean, optional ? 'pass-independent' : 'direct', e.total);
+        if (e.clean || e.total > 0 && e.marked === e.total) noteRetry(root, type, e.clean, optional ? 'pass-independent' : 'direct', e.total, false);
       }
-      const best = good.sort((a, b) => b.edge - a.edge || height(b.v) - height(a.v))[0];
+      if (current() && evidence.size) publishRetryPriority(root);
+      const newestEdge = Math.max(...good.map(x => x.edge));
+      const best = good.filter(x => newestEdge - x.edge <= 2000).sort((a, b) => height(b.v) - height(a.v) || (Number(b.v.fps) || 0) - (Number(a.v.fps) || 0) || retryScore(root, b.v.type) - retryScore(root, a.v.type) || b.edge - a.edge)[0];
       if (!current() || !best) {
         if (activeRoute()?.id !== route.id || binding !== catalogBinding) return false;
         bump('directBackupExhausted');

@@ -251,6 +251,7 @@
         } else {
           resumeNativeReturnMonitoring(route, 'Routed media no longer verified');
           if (quietTimeline?.id === route.id) invalidateQuietTimeline(quietTimeline, 'Routed media no longer verified');
+          recordRoutedLoss(route, info);
           if (route.backgroundHeld && bg) {
             return new Response(null, {status: 409, statusText: 'Awaiting verified rendition'});
           }
@@ -263,7 +264,6 @@
             routedProgress = null;
           }
           if (!route.nativePinned && info.hasContinuityMarkers) {
-            noteRetry(roots.get(route.channel), route.type, false, 'route-loss', 1);
             if (await recoverStandby(route, info)) return r;
           }
           routeEvent(route, 'failed', {
@@ -398,6 +398,7 @@
         const p = freshPlaybackPolicy(v.root.channel, null);
         if (!p || !p.moving && !p.intentionalPause) nativePassChannel = null; else if (p.intentionalPause) return nativeContinuity('Viewer paused; retaining current native player', '', true);
       }
+      if (routeState?.recoverySearch?.channel === v.root.channel && Date.now() < (routeState.recoverySearch.queuedUntil || 0)) return nativeContinuity('Verified candidate retained; awaiting fresh verification');
       if (st.losses >= maxLosses) return nativeContinuity('Quiet fallback: retry limit reached');
       if (Date.now() < st.coolUntil) return nativeContinuity('Backup retry in ' + Math.ceil((st.coolUntil - Date.now()) / 1000) + 's');
       if (st.coolUntil) {

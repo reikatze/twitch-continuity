@@ -38,8 +38,8 @@
     const now = Date.now(), \u0070\u0072\u0065Roll = info.roll ? info.roll === '\x70\x72\x65\x2d\x72\x6f\x6c\x6c' : undefined;
     // A routed backup that became unusable almost immediately warrants one
     // additional fresh verification before another player reset.
-    const rapid = !optional && (route.playbackConfirmed === true || (route.standbyHops || 0) > 0) &&
-      Number.isFinite(route.verifiedAt) && now >= route.verifiedAt && now - route.verifiedAt < 5000;
+    const started = Math.max(route.verifiedAt || 0, route.routedAt || 0);
+    const rapid = !optional && started > 0 && now >= started && now - started < 5000;
     let shortlist = (route.standbys || []).filter(b => b.variant !== route.variant && now - b.verifiedAt <= standbyTtl && now >= b.verifiedAt).slice(0, standbyLimit);
     if (pass?.reduced && shortlist.length > 2) {
       const offset = pass.cursor % shortlist.length;
@@ -138,8 +138,9 @@
       const root = roots.get(route.channel);
       if (!optional || optionalPassRecoveryAllowed(route)) for (const[type, e]of evidence) {
         if (pass) {pass.checked += e.total; pass.marked += e.marked;}
-        if (e.clean || (!optional ? e.finished === e.total : e.marked === e.total && e.finished === e.total)) noteRetry(root, type, e.clean, optional ? 'pass-standby' : 'standby', e.finished);
+        if (e.clean || (!optional ? e.finished === e.total : e.marked === e.total && e.finished === e.total)) noteRetry(root, type, e.clean, optional ? 'pass-standby' : 'standby', e.finished, false);
       }
+      if (root && evidence.size && (!optional || optionalPassRecoveryAllowed(route))) publishRetryPriority(root);
       const good = verified.filter(b => !rapid || b.rapidReverified === true);
       const best = good.sort((a, b) => (Number.isFinite(b.edge) ? b.edge : -Infinity) - (Number.isFinite(a.edge) ? a.edge : -Infinity) || height(b) - height(a))[0];
       if (!best) {

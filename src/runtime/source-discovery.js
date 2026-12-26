@@ -23,6 +23,7 @@
 
   async function discover(v, s, st, idleJob = null) {
     const epoch = st.epoch;
+    if (routeState?.recoverySearch?.channel === v.root.channel && Date.now() < (routeState.recoverySearch.queuedUntil || 0)) return null;
     if (st.backup) {
       const candidate = st.backup;
       try {
@@ -250,8 +251,9 @@
         for (const[type, e]of roundEvidence) {
           if (compactSearch) diagnose(type, e.finished + '/' + e.total + ' checked; ' + (e.clean ? 'Verified clean candidate' : 'No verified clean candidate'));
           if (e.clean || !quick && e.total > 0 && e.finished >= e.total) learnSource(v.root, type, e.clean);
-          if (e.clean || e.total > 0 && e.finished >= e.total) noteRetry(v.root, type, e.clean, quick ? 'preferred' : 'full', e.finished);
+          if (e.clean || e.total > 0 && e.finished >= e.total) noteRetry(v.root, type, e.clean, quick ? 'preferred' : 'full', e.finished, false);
         }
+        if (roundEvidence.size) publishRetryPriority(v.root);
       }
       if (st.epoch === epoch) {
         const allMarked = total > 0 && checked === total && continuityFound === checked && failures === 0;

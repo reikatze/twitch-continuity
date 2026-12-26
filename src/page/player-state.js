@@ -30,6 +30,11 @@ let videoCache = null,
   videoCacheAt = -Infinity,
   videoCacheLayoutAt = -Infinity;
 
+let monitorVideoSample = null;
+
+function beginMonitorVideoSample() { monitorVideoSample = {}; }
+function endMonitorVideoSample() { monitorVideoSample = null; }
+
 function playbackContext(v, doc = document) {
   const hidden = !!doc.hidden, pip = !!v && (doc.pictureInPictureElement === v || v.webkitPresentationMode === 'picture-in-picture');
   return{hidden, pip, visual: !hidden || pip, context: (hidden ? 'background' : 'foreground') + (pip ? '-pip' : '-no-pip')};
@@ -90,18 +95,27 @@ function mainVideo(force = false, channel = currentChannel()) {
   const now = performance.now();
   const route = routeState.current, id = route?.id ?? null, state = playbackState.get(channel)?.kind;
   const critical = !!shielded || !!returningChannel || !!route && (!route.playing || route.recovering || route.stagnant || route.qualitySwitch || route.qualityRestoring || route.backgroundPass || route.backgroundHeld) || state === 'native-continuity';
-  const healthy = v => !critical && state === 'clean' && (!route || route.channel === channel && route.playbackConfirmed) && v?.isConnected && !v.paused && !v.seeking && !v.ended && v.readyState >= 3;
+  const healthy = v => !critical && (state === 'clean' || state === 'backup' && route?.playbackConfirmed) && (!route || route.channel === channel && route.playbackConfirmed) && v?.isConnected && !v.paused && !v.seeking && !v.ended && v.readyState >= 3;
+  const sampled = monitorVideoSample;
+  if (!force && sampled?.channel === channel && sampled.id === id && sampled.state === state && sampled.critical === critical && nativeVideoCandidate(sampled.video)) {
+    performanceTotals.monitorVideoScansAvoided = (performanceTotals.monitorVideoScansAvoided || 0) + 1;
+    return sampled.video;
+  }
+  function reuse(v) {
+    if (sampled) Object.assign(sampled, {channel, id, state, critical, video: v});
+    return v;
+  }
   const stable = healthy(videoCache);
   if (!force && !critical && channel === videoCacheChannel && id === videoCacheRouteId && now >= videoCacheAt && now < videoCacheUntil && (stable || now - videoCacheAt < 1000) && nativeVideoCandidate(videoCache)) {
     if (stable && now - videoCacheLayoutAt >= 0 && now - videoCacheLayoutAt < 1000) {
       performanceTotals.videoCacheHits++;
       performanceTotals.videoLayoutChecksAvoided++;
-      return videoCache;
+      return reuse(videoCache);
     }
     if (videoCache.clientWidth > 0 && videoCache.clientHeight > 0) {
       videoCacheLayoutAt = now;
       performanceTotals.videoCacheHits++;
-      return videoCache;
+      return reuse(videoCache);
     }
   }
   performanceTotals.videoScans++;
@@ -118,7 +132,7 @@ function mainVideo(force = false, channel = currentChannel()) {
   videoCacheRouteId = id;
   videoCacheAt = videoCacheLayoutAt = now;
   videoCacheUntil = now + (healthy(best) ? 3000 : 1000);
-  return best;
+  return reuse(best);
 }
 window.addEventListener('resize', () => {
   videoCacheUntil = -Infinity;

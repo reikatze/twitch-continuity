@@ -60,16 +60,15 @@
         if (stamp) deniedSegments.delete(address);
       } catch {}
     }
-    const twitch = isTwitchHost(requested);
-    const path = twitch ? requested.pathname : '';
-    const isPlaylist = twitch && /\.m3u8$/i.test(path), mediaRequest = twitch && /\.(?:ts|m4s|mp4|aac|m4a|cmfv|cmfa)$/i.test(path);
-    const markTime = twitch ? markedSegments.get(requested.href) : null;
+    const path = requested.pathname;
+    const isPlaylist = /\.m3u8$/i.test(path), mediaRequest = /\.(?:ts|m4s|mp4|aac|m4a|cmfv|cmfa)$/i.test(path);
+    const markTime = markedSegments.get(requested.href);
     const markedRequest = !!markTime && Date.now() - markTime < 180000;
     const requestStarted = Date.now();
     const method = String(init?.method || (typeof input === 'object' && input?.method) || 'GET').toUpperCase();
     const quietMediaRequest = graphqlResponse ? null : quietRequest(requested?.href, markedRequest, mediaRequest, method);
     let r,
-      playbackTracked = isPlaylist || mediaRequest || markedRequest || twitch && playbackPath(path),
+      playbackTracked = isPlaylist || mediaRequest || markedRequest || playbackPath(path),
       playbackSize = null,
       playbackEstimated = false;
     try {
@@ -90,13 +89,7 @@
     }
     if (r.ok && method !== 'HEAD' && method !== 'OPTIONS' && quietTimeline && !quietTimeline.invalid && quietTimeline.id === routeState?.current?.id) {
       const mime = (r.headers?.get('content-type') || '').split(';')[0].trim().toLowerCase();
-      const media = mediaRequest || markedRequest || ((twitch || (() => {
-        try {
-          return isTwitchHost(new URL(r.url));
-        } catch {
-          return false;
-        }
-      })()) && /^(?:audio|video)\//.test(mime));
+      const media = mediaRequest || markedRequest || /^(?:audio|video)\//.test(mime);
       if (media && requestTimeline !== quietTimeline) invalidateQuietTimeline(quietTimeline, 'Unmapped media request: in-flight prior playback generation'); else if (media && !quietMediaRequest) invalidateQuietTimeline(quietTimeline, quietTimeline.entries.has(requested?.href) ? 'Unmapped media request: requested before timeline mapping' : unmappedMediaReason(quietTimeline, requested?.href));
     }
     quietDelivery(quietMediaRequest, r.ok);
@@ -111,7 +104,7 @@
     try {
       const responseUrl = r.url, redirected = !!responseUrl && responseUrl !== requested?.href;
       const u = redirected ? new URL(responseUrl, scope.location.href) : requested;
-      const responseTwitch = redirected ? isTwitchHost(u) : twitch;
+      const responseTwitch = redirected ? isTwitchHost(u) : true;
       const responsePlaylist = redirected ? responseTwitch && /\.m3u8$/i.test(u.pathname) : isPlaylist;
       if (!playbackTracked && !responseTwitch) {
         bump('ordinaryFetchFastPaths');
@@ -153,12 +146,13 @@
             upgradeAt = Date.now();
             try {
               const x = await timed(route.variant, {}, {type: route.type, channel: route.channel, tokenRef: route.tokenRef});
-              const freshEdge = route.qualitySwitch || route.qualityRestoring || route.staleSwitch || route.catalogFallback || route.directBackup || route.passNativeRecovery ? edge(x, route.variant) : NaN;
-              const imminent = route.staleSwitch || route.qualitySwitch || route.qualityRestoring || route.catalogFallback || route.directBackup || route.passNativeRecovery ? inspect(x, route.variant).upcomingSeconds : undefined;
+              const freshInfo = inspect(x, route.variant);
+              const freshEdge = route.qualitySwitch || route.qualityRestoring || route.staleSwitch || route.catalogFallback || route.directBackup || route.passNativeRecovery ? edge(x, route.variant, freshInfo) : NaN;
+              const imminent = route.staleSwitch || route.qualitySwitch || route.qualityRestoring || route.catalogFallback || route.directBackup || route.passNativeRecovery ? freshInfo.upcomingSeconds : undefined;
               const staleVerified = !route.staleSwitch || Number.isFinite(freshEdge) && freshEdge >= route.checkedEdge && freshEdge >= route.staleBaselineEdge + 2000 && !(Number.isFinite(imminent) && imminent <= 2);
               const queuedVerified = !(route.cooldownReverified || route.idleSearchId) || !!cooldownWindow(route, x).candidate;
               const catalogFallbackVerified = !(route.catalogFallback || route.directBackup || route.passNativeRecovery) || Number.isFinite(freshEdge) && freshEdge >= route.checkedEdge - 2000 && !(Number.isFinite(imminent) && imminent <= 3) && (!(route.directBackup || route.passNativeRecovery) || Math.abs(Date.now() - freshEdge) <= 12000);
-              if (activeRoute()?.id === route.id && cleanIndependent(x, route.variant) && staleVerified && queuedVerified && catalogFallbackVerified && (!route.qualitySwitch || Number.isFinite(freshEdge) && freshEdge >= route.checkedEdge - 2000) && (!(route.qualitySwitch || route.qualityRestoring) || !(Number.isFinite(imminent) && imminent <= 2)) && (!route.qualityRestoring || !Number.isFinite(route.checkedEdge) || Number.isFinite(freshEdge) && freshEdge >= route.checkedEdge - 2000)) {
+              if (activeRoute()?.id === route.id && cleanIndependent(x, route.variant, freshInfo) && staleVerified && queuedVerified && catalogFallbackVerified && (!route.qualitySwitch || Number.isFinite(freshEdge) && freshEdge >= route.checkedEdge - 2000) && (!(route.qualitySwitch || route.qualityRestoring) || !(Number.isFinite(imminent) && imminent <= 2)) && (!route.qualityRestoring || !Number.isFinite(route.checkedEdge) || Number.isFinite(freshEdge) && freshEdge >= route.checkedEdge - 2000)) {
                 const catalog = await verifiedCatalog(route, x);
                 if (activeRoute()?.id !== route.id || routeBound !== route.id) return r;
                 bindCatalog(route, catalog);
@@ -168,9 +162,11 @@
             } catch {}
             routeEvent(route, 'failed', {reason: 'Backup no longer verified at reset'});
           }
-          for (const v of list) ensureBrowserSupport(v);
-          warm(root);
-          report('Master detected; warming backups');
+          if (routeState) {
+            for (const v of list) ensureBrowserSupport(v);
+            warm(root);
+            report('Master detected; warming backups');
+          } else bump('disabledBackupWarmupsSkipped');
         }
         return r;
       }
@@ -274,7 +270,7 @@
         }
         return r;
       }
-      const v = variants.get(key(u.href));
+      const k = u.origin + u.pathname, v = variants.get(k);
       if (!v) {
         const info = inspect(s, u.href);
         samplePlaylist('unmapped', s, u.href, info);
@@ -282,7 +278,6 @@
         return r;
       }
       cancelIdleSearch();
-      const k = key(u.href);
       v.lastSeen = v.root.lastSeen = Date.now();
       newestRoot = v.root;
       newestVariant = k;
@@ -291,18 +286,10 @@
         st = {
           last: 0,
           next: 0,
-          backup: null,
-          cached: null,
           busy: null,
           attempts: 0,
           seen: false,
-          epoch: 0,
-          using: false,
-          active: null,
-          losses: 0,
-          coolUntil: 0,
-          avoid: new Map(),
-          failure: ''
+          epoch: 0
         };
         sessions.set(k, st);
       }
@@ -328,8 +315,6 @@
         st.epoch++;
         st.searchController?.abort();
         st.searchController = null;
-        st.backup = null;
-        st.cached = null;
         st.last = seq(s, inspection);
         st.next = 0;
         st.attempts = 0;
@@ -338,40 +323,12 @@
         st.forceFull = false;
         st.markerShape = null;
         st.lastFullAt = -Infinity;
-        st.using = false;
-        st.active = null;
-        st.losses = 0;
-        st.coolUntil = 0;
-        st.avoid.clear();
-        st.failure = '';
         st.busy = null;
         nativePlaybackReport({status: 'Native playback', channel: v.root.channel, playback: 'clean', nativeHeight: height(v)}, v.url);
         return r;
       }
-      function nativeContinuity(message, reason = '', backgroundPass = nativePassChannel === v.root.channel) {
+      function nativeContinuity(message, backgroundPass = nativePassChannel === v.root.channel) {
         st.last = Math.max(st.last, seq(s, inspection));
-        if (st.using) {
-          st.losses++;
-          if (st.active) {
-            st.avoid.set(variantId(st.active), Date.now() + failedVariantCooldown);
-            const lossReason = 'Backup lost: ' + (reason || st.failure || 'No aligned playlist');
-            diagnose(st.active.type, lossReason);
-            report({probeResult: true, type: st.active.type, label: variantLabel(st.active), outcome: lossReason});
-          }
-          st.epoch++;
-          st.searchController?.abort();
-          st.searchController = null;
-          st.busy = null;
-          st.backup = null;
-          st.cached = null;
-          st.active = null;
-          st.using = false;
-          st.coolUntil = Date.now() + retryCooldown;
-          st.next = st.coolUntil;
-          st.failure = '';
-          report({backupLoss: 1});
-          message = st.losses >= maxLosses ? 'Quiet fallback: retry limit reached' : 'Backup lost; retry after 4s cooldown';
-        }
         const gapped = strict ? gapPlaylist(inspection, u.href) : null;
         nativePlaybackReport({
           status: gapped ? 'Strict mode: marked segments skipped' : message,
@@ -383,6 +340,10 @@
         if (gapped) return new Response(gapped, {status: r.status, headers: {'Content-Type': 'application/vnd.apple.mpegurl'}});
         return r;
       }
+      if (!routeState) {
+        bump('disabledBackupSearchesSkipped');
+        return nativeContinuity('Independent backup disabled; native Continuity fallback');
+      }
       if (backgroundSuppressNative(v.root.channel)) {
         if (st.busy) {
           st.epoch++;
@@ -392,72 +353,33 @@
         }
         const p = freshPlaybackPolicy(v.root.channel, null), carry = !strict && !!(p && (p.preserve || p.pip && (p.pass || nativePassChannel === v.root.channel) && (p.moving || p.intentionalPause)));
         if (carry) nativePassChannel = v.root.channel;
-        return nativeContinuity('Retaining current native player', '', carry);
+        return nativeContinuity('Retaining current native player', carry);
       }
       if (nativePassChannel === v.root.channel) {
         const p = freshPlaybackPolicy(v.root.channel, null);
-        if (!p || !p.moving && !p.intentionalPause) nativePassChannel = null; else if (p.intentionalPause) return nativeContinuity('Viewer paused; retaining current native player', '', true);
+        if (!p || !p.moving && !p.intentionalPause) nativePassChannel = null; else if (p.intentionalPause) return nativeContinuity('Viewer paused; retaining current native player', true);
       }
       if (routeState?.recoverySearch?.channel === v.root.channel && Date.now() < (routeState.recoverySearch.queuedUntil || 0)) return nativeContinuity('Verified candidate retained; awaiting fresh verification');
-      if (st.losses >= maxLosses) return nativeContinuity('Quiet fallback: retry limit reached');
-      if (Date.now() < st.coolUntil) return nativeContinuity('Backup retry in ' + Math.ceil((st.coolUntil - Date.now()) / 1000) + 's');
-      if (st.coolUntil) {
-        st.coolUntil = 0;
-        st.next = 0;
-        st.failure = '';
-        warm(v.root, true);
-        report({retrySearch: 1});
-      }
       stateDiagnostic({sourceCodec: true, channel: v.root.channel, label: variantLabel(v)}, v.root.channel);
       const searchStatus = (inspection.roll || (first ? '\x70\x72\x65\x2d\x72\x6f\x6c\x6c' : 'Continuity event')) + ' detected; checking backups';
-      if (!st.using) nativePlaybackReport({
+      nativePlaybackReport({
         status: searchStatus,
         channel: v.root.channel,
         playback: 'native-continuity',
         \u0070\u0072\u0065Roll: inspection.roll ? inspection.roll === '\x70\x72\x65\x2d\x72\x6f\x6c\x6c' : first
-      }); else report(searchStatus);
+      });
       if (!st.busy) {
         const epoch = st.epoch;
-        const task = discover(v, s, st).then(result => {
-          if (result && st.epoch === epoch) {
-            if (result.x) {
-              st.backup = result.v;
-              st.cached = {...result, at: Date.now()};
-            }
-            return result;
-          }
-          return null;
-        }).catch (() => null);
+        const task = discover(v, s, st).then(result => st.epoch === epoch ? result : null).catch(() => null);
         st.busy = task;
         task.finally(() => {
           if (st.busy === task) st.busy = null;
         });
       }
       const requestEpoch = st.epoch;
-      const cached = st.cached;
-      const result = cached && !cached.used && Date.now() - cached.at < 2000 && valid(cached.x, s, st.last) ? cached : await raceBudget(st.busy, first ? startupBudget : st.using ? 1950 : normalBudget);
+      const result = await raceBudget(st.busy, first ? startupBudget : normalBudget);
       if (st.epoch !== requestEpoch) return r;
-      const aligned = result?.x ? alignment(result.x, s, st.last) : null;
-      if (!freshOnly && aligned?.text) {
-        const replacement = new Response(normalize(aligned.text, result.v.url), {status: r.status, headers: {'Content-Type': 'application/vnd.apple.mpegurl'}});
-        const reacquired = !st.using && st.losses > 0;
-        st.last = seq(aligned.text);
-        st.using = true;
-        st.backup = result.v;
-        st.active = result.v;
-        if (reacquired) report({backupReacquired: 1});
-        if (st.cached?.x === result.x) st.cached.used = true;
-        if (aligned.mode === 'overlap') report({overlapReplacement: 1});
-        nativePlaybackReport({
-          playback: 'backup',
-          status: result.v.lower ? 'Quality fallback active: ' + result.v.resolution : 'Compatible backup active',
-          channel: v.root.channel,
-          replaced: true,
-          \u0070\u0072\u0065Roll: first
-        });
-        return replacement;
-      }
-      return nativeContinuity(result?.routeCandidateFound ? 'Verified backup candidate found; evaluating switch' : result?.timedOut ? 'Backup search still in progress; quiet fallback' : 'No verified backup; native Continuity fallback', result?.timedOut ? 'Playlist fetch exceeded wait budget' : st.failure || 'Timeline or marker check failed');
+      return nativeContinuity(result?.routeCandidateFound ? 'Verified backup candidate found; evaluating switch' : result?.timedOut ? 'Backup search still in progress; quiet fallback' : 'No verified backup; native Continuity fallback');
     } catch {
       report({engineError: true, kind: 'playlist-processing'});
       return r;

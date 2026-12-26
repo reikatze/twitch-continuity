@@ -146,6 +146,7 @@ function signalMonitor(critical = false) {
 function monitorTick(cadence, source = 'timer') {
   const started = performance.now();
   let monitorMeasured = false;
+  if (typeof beginMonitorVideoSample === 'function') beginMonitorVideoSample();
   try {
     performanceTotals.monitorTicks++;
     if (source === 'event') performanceTotals.monitorEventTicks++;
@@ -256,22 +257,26 @@ function monitorTick(cadence, source = 'timer') {
       if (typeof qualityCapabilityProbe !== 'undefined' && !shielded && !returningChannel && progressed) qualityCapabilityProbe.sample(v, channel, context, routeState.current);
     } catch {}
     const route = routeState.current;
-    const stableRoute = !route || route.channel === channel && route.nativePinned && route.playing && !route.recovering && !route.stagnant && !route.qualitySwitch && !route.staleSwitch;
-    const healthyBase = !!(sameVideo && active && !v.paused && !underflow && !renderStarved && channel && v.readyState >= 3 && progressed && !start && !shielded && !audioSnapshot && !returningChannel && stableRoute && playbackState.get(channel)?.kind === 'clean');
+    const stableRoute = !route || route.channel === channel && route.playing && !route.recovering && !route.stagnant && !route.qualitySwitch && !route.qualityRestoring && !route.staleSwitch && !route.backgroundHeld && !route.backgroundPass && !route.foregroundRecoveryAt;
+    const healthyPlayback = !!(sameVideo && active && !v.paused && !underflow && !renderStarved && channel && v.readyState >= 3 && progressed && !start && !shielded && !audioSnapshot && !returningChannel && stableRoute);
+    const healthyBase = healthyPlayback && (!route || route.nativePinned) && playbackState.get(channel)?.kind === 'clean';
+    const healthyBackup = healthyPlayback && !!route && !route.nativePinned && route.playbackConfirmed && playbackState.get(channel)?.kind === 'backup';
     const diagnosticsSafe = !route || route.playbackConfirmed && !route.backgroundHeld && !route.backgroundPass && !route.foregroundRecoveryAt;
     try {
       observePlayback(v, channel, now, quality, underflow, context, displayed, !!(cadence === 500 && healthyBase && !logNoProgress && diagnosticsSafe));
     } catch {}
-    const delay = stableMonitorDelay(healthyBase && !logNoProgress, channel, v, now);
+    const delay = stableMonitorDelay((healthyBase || healthyBackup) && !logNoProgress, channel, v, now);
+    if (delay === 500 && healthyBackup) performanceTotals.stableBackupMonitorTicks = (performanceTotals.stableBackupMonitorTicks || 0) + 1;
     if (typeof publishDiagnosticPolicy === 'function') {
       const routeId = routeState.current?.id ?? null;
-      publishDiagnosticPolicy(delay === 500 && !!diagnosticsSafe, channel, routeId, !!(typeof diagnosticPauseGate !== 'undefined' && diagnosticPauseGate.paused && diagnosticSampleRouteId === routeId));
+      publishDiagnosticPolicy(delay === 500 && healthyBase && !!diagnosticsSafe, channel, routeId, !!(typeof diagnosticPauseGate !== 'undefined' && diagnosticPauseGate.paused && diagnosticSampleRouteId === routeId));
     }
     measurePageCategory('monitorWorkUs', started);
     monitorMeasured = true;
     if (panel && !document.hidden) maybeRenderOverlay(v, channel, now, context, !!(shielded || returningChannel || underflow || renderStarved || start || v?.seeking || v && !v.paused && v.readyState < 3 || route && (route.recovering || route.stagnant || route.qualitySwitch || route.qualityRestoring || !route.playing)));
     return delay;
   } finally {
+    if (typeof endMonitorVideoSample === 'function') endMonitorVideoSample();
     if (!monitorMeasured) measurePageCategory('monitorWorkUs', started);
     recordPageWork(started);
     sampleUsage();

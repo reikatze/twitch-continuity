@@ -1,6 +1,5 @@
   const startupBudget = 2600, normalBudget = 900;
-  const retryCooldown = 4000, failedVariantCooldown = 12000, maxLosses = 3;
-  const sweepInterval = 4000, masterRefreshInterval = 12000, parallelPerSource = 2;
+  const masterRefreshInterval = 12000, parallelPerSource = 2;
   const types = ['embed', 'popout', 'autoplay', 'picture-by-picture'];
   // Secondary contexts are never included in routine warming or preferred sweeps.
   const secondaryTypes = ['mobile_web', 'frontpage', 'site'];

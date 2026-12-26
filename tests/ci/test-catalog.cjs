@@ -135,7 +135,7 @@ for(const mode of ['foreground-no-pip','foreground-pip','background-no-pip','bac
 }
 console.log('PASS: actual rendition confirmation in all four playback contexts, without requiring visual evidence in an ordinary hidden tab');
 {
- const handler=code.slice(findAnchor(code, 'function handleRouteEvent('),findAnchor(code, '\ninstall(window,report'));
+ const handler=code.slice(findAnchor(code, 'function createRouteTransition('),findAnchor(code, '\nfunction endRoute('))+'\n'+code.slice(findAnchor(code, 'function handleRouteEvent('),findAnchor(code, '\ninstall(window,report'));
  vm.runInNewContext(`(()=>{
  let routeId=2,status='',routePhase='',routeSince=0,lastQuality='',resets=0,commits=0;
  const routeState={current:{id:2,channel:'test',nativePinned:true,playing:true,tokenRef:'t',catalogSize:2,catalogHeights:['360p','1080p']}};

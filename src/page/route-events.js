@@ -67,9 +67,7 @@ function handleRouteEvent(event) {
         trackContinuity('continuity-event', event, route.channel);
         noteLoss();
       }
-      shieldChannel(route.channel, event.roll === '\x70\x72\x65\x2d\x72\x6f\x6c\x6c');
-      protect(mainVideo(), route.channel, performance.now());
-      publishRoute();
+      prepareRoutePlayback(route.channel, event.roll === '\x70\x72\x65\x2d\x72\x6f\x6c\x6c');
     }
     return;
   }
@@ -98,24 +96,18 @@ function handleRouteEvent(event) {
     const returnAfter = Date.now() + 30000;
     nativeReturnHold.set(route.channel, returnAfter);
     routeState.recoverySearch = null;
-    routeState.current = {
-      ...next,
+    routeState.current = createRouteTransition(null, next, {
       channel: route.channel,
-      id: ++routeId,
-      routedAt: 0,
       nativePinned: false,
       directBackup: true,
       verifiedAt: event.verifiedAt,
       returnAfter,
-      playing: false,
       \u0070\u0072\u0065Roll: !!event.\u0070\u0072\u0065Roll
-    };
+    });
     status = 'Switching directly to freshly verified backup';
     routePhase = status;
     routeSince = Date.now();
-    shieldChannel(route.channel, !!event.\u0070\u0072\u0065Roll);
-    protect(v, route.channel, performance.now());
-    publishRoute();
+    prepareRoutePlayback(route.channel, !!event.\u0070\u0072\u0065Roll, v);
     performanceTotals.directBackupSwitches++;
     if (optional) trackContinuity('pass-independent-switch', event, route.channel);
     try {
@@ -141,35 +133,19 @@ function handleRouteEvent(event) {
       backgroundGate.hold(route, 'No second background restart for catalog fallback');
       return;
     }
-    routeState.current = {
-      ...route,
-      ...next,
-      id: ++routeId,
-      routedAt: 0,
-      backgroundHeld: false,
-      backgroundPass: false,
-      foregroundRecoveryAt: 0,
-      transportReady: false,
-      playbackConfirmed: false,
-      playing: false,
+    routeState.current = createRouteTransition(route, next, {
       recovering: false,
       catalogFallback: true,
       forceSingle: true,
-      catalogSize: 0,
-      catalogHeights: [],
-      activeRenditionHeight: null,
-      renderedRenditionHeight: null,
       stagnant: false,
       stagnantEdge: undefined,
       \u0070\u0072\u0065Roll: false,
       qualityAfter: Date.now() + 60000
-    };
+    });
     status = 'Restoring verified single rendition';
     routePhase = status;
     routeSince = Date.now();
-    shieldChannel(route.channel, false);
-    protect(mainVideo(), route.channel, performance.now());
-    publishRoute();
+    prepareRoutePlayback(route.channel, false);
     try {
       debug('player-reset-request', {kind: 'catalog-fallback', id: routeState.current.id, qualityHeight: event.qualityHeight});
       reset();
@@ -212,36 +188,19 @@ function handleRouteEvent(event) {
     }
     performanceTotals.stagnationSwitches++;
     recordRecoveryVisibility('stagnationSwitches', document.hidden, playbackContext(v).pip);
-    routeState.current = {
-      ...route,
-      ...next,
-      id: ++routeId,
-      routedAt: 0,
-      backgroundHeld: false,
-      backgroundPass: false,
-      foregroundRecoveryAt: 0,
-      transportReady: false,
-      playbackConfirmed: false,
-      catalogFallback: false,
-      renderedRenditionHeight: null,
-      catalogSize: 0,
-      catalogHeights: [],
-      activeRenditionHeight: null,
-      staleRecoveryId: routeId,
-      playing: false,
+    routeState.current = createRouteTransition(route, next, {
+      staleRecoveryId: routeId + 1,
       stagnant: false,
       staleSwitch: true,
       staleBaselineEdge: event.lastPdt,
       staleRecoveryAfter: now + 60000,
       qualityAfter: now + 30000,
       \u0070\u0072\u0065Roll: false
-    };
+    });
     status = 'Recovering through a verified advancing lower rendition';
     routePhase = status;
     routeSince = now;
-    shieldChannel(route.channel, false);
-    protect(v, route.channel, performance.now());
-    publishRoute();
+    prepareRoutePlayback(route.channel, false, v);
     try {
       debug('player-reset-request', {
         kind: 'stagnation',
@@ -273,9 +232,7 @@ function handleRouteEvent(event) {
       routePhase = status;
       trackContinuity('continuity-event', event, route.channel);
       noteLoss();
-      shieldChannel(route.channel, event.\u0070\u0072\u0065Roll === true);
-      protect(mainVideo(), route.channel, performance.now());
-      publishRoute();
+      prepareRoutePlayback(route.channel, event.\u0070\u0072\u0065Roll === true);
     }
     return;
   }
@@ -291,36 +248,19 @@ function handleRouteEvent(event) {
       backgroundGate.hold(route, 'Standby recovery already attempted in background');
       return;
     }
-    routeState.current = {
-      ...route,
-      ...next,
-      id: ++routeId,
-      routedAt: 0,
-      backgroundHeld: false,
-      backgroundPass: false,
-      foregroundRecoveryAt: 0,
-      transportReady: false,
-      playbackConfirmed: false,
-      catalogFallback: false,
-      renderedRenditionHeight: null,
-      catalogSize: 0,
-      catalogHeights: [],
-      activeRenditionHeight: null,
+    routeState.current = createRouteTransition(route, next, {
       forceSingle: route.catalogSize > 1,
-      playing: false,
       recovering: false,
       standbySwitch: true,
       verifiedAt: event.verifiedAt,
       standbyHops: (route.standbyHops || 0) + 1,
       standbys: event.standbys || [],
       \u0070\u0072\u0065Roll: !!event.\u0070\u0072\u0065Roll
-    };
+    });
     status = 'Switching directly to reverified backup';
     routePhase = status;
     routeSince = Date.now();
-    shieldChannel(route.channel, !!event.\u0070\u0072\u0065Roll);
-    protect(mainVideo(), route.channel, performance.now());
-    publishRoute();
+    prepareRoutePlayback(route.channel, !!event.\u0070\u0072\u0065Roll);
     try {
       debug('player-reset-request', {kind: 'standby', id: routeState.current.id, label: next.label, tokenRef: next.tokenRef});
       reset();
@@ -397,31 +337,14 @@ function handleRouteEvent(event) {
       backgroundGate.hold(route, 'Backup upgrade deferred after background restart');
       return;
     }
-    routeState.current = {
-      ...route,
-      ...event.candidate,
-      id: ++routeId,
-      routedAt: 0,
-      backgroundHeld: false,
-      backgroundPass: false,
-      foregroundRecoveryAt: 0,
-      transportReady: false,
-      playbackConfirmed: false,
-      catalogFallback: false,
-      renderedRenditionHeight: null,
-      catalogSize: 0,
-      catalogHeights: [],
-      activeRenditionHeight: null,
+    routeState.current = createRouteTransition(route, event.candidate, {
       forceSingle: false,
-      playing: false,
       upgradedAt: Date.now()
-    };
+    });
     status = 'Switching to newer verified backup';
     routePhase = 'Switching to newer compatible backup';
     routeSince = Date.now();
-    shieldChannel(route.channel, route.\u0070\u0072\u0065Roll);
-    protect(mainVideo(), route.channel, performance.now());
-    publishRoute();
+    prepareRoutePlayback(route.channel, route.\u0070\u0072\u0065Roll);
     try {
       debug('player-reset-request', {kind: 'upgrade', id: routeState.current.id});
       reset();
@@ -448,35 +371,18 @@ function handleRouteEvent(event) {
       backgroundGate.hold(route, 'Native return deferred after background restart');
       return;
     }
-    routeState.current = {
-      ...route,
-      ...next,
-      id: ++routeId,
-      routedAt: 0,
-      backgroundHeld: false,
-      backgroundPass: false,
-      foregroundRecoveryAt: 0,
-      transportReady: false,
-      playbackConfirmed: false,
-      catalogFallback: false,
-      renderedRenditionHeight: null,
-      catalogSize: 0,
-      catalogHeights: [],
-      activeRenditionHeight: null,
+    routeState.current = createRouteTransition(route, next, {
       forceSingle: false,
       nativePinned: true,
       directBackup: false,
       passNativeRecovery: event.routeEvent === 'pass-native-ready',
-      playing: false,
       \u0070\u0072\u0065Roll: false,
       qualityAfter: Date.now() + 8000
-    };
+    });
     status = 'Returning to verified native playback';
     routePhase = 'Returning through verified ' + (event.monitorRole || 'native') + ' session';
     routeSince = Date.now();
-    shieldChannel(route.channel, route.\u0070\u0072\u0065Roll);
-    protect(mainVideo(), route.channel, performance.now());
-    publishRoute();
+    prepareRoutePlayback(route.channel, route.\u0070\u0072\u0065Roll);
     try {
       debug('player-reset-request', {kind: 'verified-native', id: routeState.current.id, tokenRef: next.tokenRef});
       reset();
@@ -522,33 +428,16 @@ function handleRouteEvent(event) {
     };
     qualityAttempts++;
     lastQuality = 'Switching to verified ' + next.nativeHeight + 'p';
-    routeState.current = {
-      ...route,
-      ...next,
-      id: ++routeId,
-      routedAt: 0,
-      backgroundHeld: false,
-      backgroundPass: false,
-      foregroundRecoveryAt: 0,
-      transportReady: false,
-      playbackConfirmed: false,
-      catalogFallback: false,
-      renderedRenditionHeight: null,
-      catalogSize: 0,
-      catalogHeights: [],
-      activeRenditionHeight: null,
-      playing: false,
+    routeState.current = createRouteTransition(route, next, {
       \u0070\u0072\u0065Roll: false,
       qualitySwitch: true,
       qualityRollback: old,
       qualityAfter: Date.now() + 20000
-    };
+    });
     status = 'Recovering higher verified native quality';
     routePhase = lastQuality;
     routeSince = Date.now();
-    shieldChannel(route.channel, false);
-    protect(mainVideo(), route.channel, performance.now());
-    publishRoute();
+    prepareRoutePlayback(route.channel, false);
     try {
       debug('player-reset-request', {
         kind: 'quality',
@@ -572,5 +461,5 @@ function handleRouteEvent(event) {
     endRoute(event.reason + '; returning to native', false, event.\u0070\u0072\u0065Roll);
   }
 }
-install(window, report, MIN_FALLBACK_HEIGHT, null, STRICT_CONTINUITY_SEGMENTS, BLOCK_CONTINUITY_ENDPOINT, ALLOW_INDEPENDENT_BACKUP ? routeState : null, true, engineLogState, ADAPTIVE_REQUEST_PROTECTION);
+install(window, report, MIN_FALLBACK_HEIGHT, null, STRICT_CONTINUITY_SEGMENTS, BLOCK_CONTINUITY_ENDPOINT, ALLOW_INDEPENDENT_BACKUP ? routeState : null, QUIET_CONTINUITY_EVENTS, engineLogState, ADAPTIVE_REQUEST_PROTECTION);
 

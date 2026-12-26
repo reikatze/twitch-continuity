@@ -59,7 +59,7 @@
         if (!current()) return{};
         const info = inspect(x, b.url), e = edge(x, b.url, info);
         if (!cleanIndependent(x, b.url, info)) return{refresh: !info.hasContinuityMarkers};
-        if (!Number.isFinite(e) || !valid(x, nativeText, 0) || e < backupEdge + 2000 || e < liveEdge - 2000) return{};
+        if (!Number.isFinite(e) || alignment(x, nativeText, 0, info, inspect(nativeText, target.url)).reason || e < backupEdge + 2000 || e < liveEdge - 2000) return{};
         return{
           candidate: {
             variant: b.url,

@@ -1,11 +1,26 @@
+let resetControllerCache = null;
 function findReset() {
+  const v = mainVideo(), host = document.querySelector('#root'), channel = currentChannel(), now = performance.now();
+  const cached = resetControllerCache;
+  const bound = state => {
+    try { return !!v?.isConnected && typeof state?.getHTMLVideoElement === 'function' && state.getHTMLVideoElement() === v; } catch { return false; }
+  };
+  const usable = state => typeof state?.setSrc === 'function' && typeof state?.setInitialPlaybackSettings === 'function';
+  const reset = state => () => state.setSrc({isNewMediaPlayerInstance: true, refreshAccessToken: true});
+  if (cached && now >= cached.at && now - cached.at <= 5000 && cached.channel === channel && cached.host.deref() === host && cached.video.deref() === v) {
+    const state = cached.state.deref();
+    if (usable(state) && bound(state) && state.setSrc === cached.method.deref()) {
+      performanceTotals.resetControllerCacheHits = (performanceTotals.resetControllerCacheHits || 0) + 1;
+      return reset(state);
+    }
+  }
+  resetControllerCache = null;
+  performanceTotals.resetControllerScans = (performanceTotals.resetControllerScans || 0) + 1;
   const roots = [];
-  const host = document.querySelector('#root');
   if (host) for (const k of Object.keys(host)) {
     if (k.startsWith('__reactContainer$')) roots.push(host[k]?.stateNode?.current || host[k]);
     if (k === '_reactRootContainer') roots.push(host[k]?._internalRoot?.current || host[k]?.current);
   }
-  const v = mainVideo();
   for (let el = v, n = 0; el && n < 12; el = el.parentElement, n++) for (const k of Object.keys(el)) if (k.startsWith('__reactFiber$')) {
     let node = el[k];
     while (node?.return) node = node.return;
@@ -17,7 +32,10 @@ function findReset() {
     if (!node || seen.has(node)) continue;
     seen.add(node);
     const state = node.stateNode;
-    if (typeof state?.setSrc === 'function' && typeof state?.setInitialPlaybackSettings === 'function') return() => state.setSrc({isNewMediaPlayerInstance: true, refreshAccessToken: true});
+    if (usable(state)) {
+      if (host && typeof WeakRef === 'function' && bound(state)) resetControllerCache = {channel, at: now, host: new WeakRef(host), video: new WeakRef(v), state: new WeakRef(state), method: new WeakRef(state.setSrc)};
+      return reset(state);
+    }
     if (node.sibling) stack.push(node.sibling);
     if (node.child) stack.push(node.child);
   }

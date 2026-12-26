@@ -42,7 +42,7 @@ for(const visual of [true,false]){
  console.log('PASS: synthetic background restart replay: 11 hidden restart requests become at most 2 across two separate hidden episodes; 9 suppressed, no false progress rearm');
 }
 {
- const end=code.slice(findAnchor(code, 'function endRoute('),findAnchor(code, '\nfunction deferOptionalReset('));
+ const end=code.slice(findAnchor(code, 'function createRouteTransition('),findAnchor(code, '\nfunction deferOptionalReset('));
  vm.runInNewContext(`(()=>{
  let routeId=1,now=0,resets=0,status='',routePhase='',routeSince=0,routeCooldown=0,returningChannel=null;
  const routeState={current:{id:1,channel:'test',nativePinned:true,playing:true}},g=create(()=>{},()=>now);

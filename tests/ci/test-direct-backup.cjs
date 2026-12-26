@@ -234,7 +234,7 @@ async function setup(config={},context={}){
  }
 })().catch(e=>{console.error(e);process.exitCode=1;});
 {
- const handler=code.slice(findAnchor(code, 'function handleRouteEvent('),findAnchor(code, '\ninstall(window,report'));
+ const handler=code.slice(findAnchor(code, 'function createRouteTransition('),findAnchor(code, '\nfunction endRoute('))+'\n'+code.slice(findAnchor(code, 'function handleRouteEvent('),findAnchor(code, '\ninstall(window,report'));
  vm.runInNewContext(`(()=>{
  let routeId=5,status='',routePhase='',routeSince=0,lastQuality='',resets=0,commits=0,fallbacks=0,hidden=false,pip=false,commitPass=true,resetAvailable=true,passSwitches=0;
  const old={id:5,channel:'test',nativePinned:true,playing:true,recovering:true,tokenRef:'t',catalogSize:5};

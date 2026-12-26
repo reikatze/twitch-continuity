@@ -95,3 +95,20 @@ const extract=(a,b)=>script.slice(findAnchor(script, a),findAnchor(script, b,fin
  x.routePlaying.immediateEvents=99;assert.equal(c.snapshot().routePlaying.immediateEvents,1);assert(!JSON.stringify(c.snapshot()).includes('PRIVATE'));
  console.log('PASS: worker event categories reconcile immediate and batched counts, contain no raw event data, and exported snapshots cannot mutate counters');
 }
+
+{
+ const f=script.slice(findAnchor(script,'let resetControllerCache='),findAnchor(script,'function qualityProbeData('));
+ const run=vm.runInNewContext(`(()=>{
+ let now=0,channel='test',resets=0,video={isConnected:true};
+ const performance={now:()=>now},performanceTotals={},currentChannel=()=>channel,mainVideo=()=>video;
+ const state={getHTMLVideoElement:()=>video,setSrc:()=>resets++,setInitialPlaybackSettings(){}};
+ const host={__reactContainer$test:{stateNode:state}};
+ const document={querySelector:()=>host};
+ ${f}
+ findReset()();now=1000;findReset()();assert.equal(resets,2);assert.equal(performanceTotals.resetControllerScans,1);assert.equal(performanceTotals.resetControllerCacheHits,1);
+ video={isConnected:true};now=2000;findReset()();assert.equal(performanceTotals.resetControllerScans,2);
+ channel='other';findReset()();assert.equal(performanceTotals.resetControllerScans,3);
+ now=8000;findReset()();assert.equal(performanceTotals.resetControllerScans,4);assert.equal(resets,5);
+ })()`,{assert});
+ console.log('PASS: verified reset controller cache is bounded and invalidated on video and channel changes');
+}

@@ -1,4 +1,14 @@
 const performanceTotals = {
+  disabledBackupWarmupsSkipped: 0,
+  disabledBackupSearchesSkipped: 0,
+  quietHistorySkipped: 0,
+  quietTimelinesSkipped: 0,
+  monitorVideoScansAvoided: 0,
+  stableBackupMonitorTicks: 0,
+  routeHeartbeatsSkipped: 0,
+  resetControllerCacheHits: 0,
+  resetControllerScans: 0,
+  overlaySignaturesSkipped: 0,
   optionalUpgradeCalls: 0,
   optionalUpgradeNoRoot: 0,
   optionalUpgradeCadenceHeld: 0,
@@ -185,6 +195,11 @@ function receivePerformance(event) {
     for (const[name, value]of Object.entries(obj)) {
       if (!Object.hasOwn(performanceTotals, name) || !Number.isSafeInteger(value) || value < 0 || value > Number.MAX_SAFE_INTEGER || name.startsWith('peak') !== peak) continue;
       if (peak) performanceTotals[name] = Math.max(performanceTotals[name], value); else if (![
+        'monitorVideoScansAvoided',
+        'stableBackupMonitorTicks',
+        'resetControllerCacheHits',
+        'resetControllerScans',
+        'overlaySignaturesSkipped',
         'routeConfirmationPublishes',
         'steadyRouteLogsSkipped',
         'steadyVideoLogsSkipped',
@@ -314,11 +329,12 @@ function networkPayloadCoverage(total, unknown, estimated) {
   };
 }
 
-function performanceSnapshot(now = performance.now()) {
+function performanceSnapshot(now = performance.now(), summaryOnly = false) {
   const current = usageSample(now), old = usageHistory[0];
   const ms = Math.max(0, current.at - old.at), totalMs = Math.max(0, current.at - performanceStartedAt);
   const percent = (work, elapsed) => elapsed > 0 ? Math.round(Math.max(0, work) / (elapsed * 1000) * 10000) / 100 : null;
   const rate = (bytes, elapsed) => elapsed > 0 ? Math.round(Math.max(0, bytes) * 8 / (elapsed * 1000) * 100) / 100 : null;
+  if (summaryOnly) return {cpuEstimatedRecentPercent: percent(current.work - old.work, ms), observedTotalBytes: current.playback + current.extra, trackedAdditionalBytes: current.extra};
   return{
     ...performanceTotals,
     workerEventCategories: workerEventCategories.snapshot(),

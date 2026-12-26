@@ -9,7 +9,7 @@ const makeWatch=extract('function createRouteRenderWatchdog(','function createBu
 {
  // Execute the actual page route controller, including the quality transaction
  // and watchdog confirmation; replay the synthetic upgrade trigger.
- const handler=slice('function endRoute(','\ninstall(window,report');
+ const handler=slice('function createRouteTransition(','\ninstall(window,report');
  const confirm=slice('function confirmQualityPlayback(','const routeRenderWatchdog=');
  const triggerAt=60000;
  const run=vm.runInNewContext(`(()=>{

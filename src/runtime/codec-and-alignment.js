@@ -142,12 +142,12 @@
     return info ? playlistHeader(s, info).disc : Number((s.match(/#EXT-X-DISCONTINUITY-SEQUENCE:(\d+)/) || [])[1] || 0);
   }
 
-  function alignment(s, original, last, candidateInfo = null, nativeInfo = null, metadataOnly = false) {
+  function alignment(s, original, last, candidateInfo = null, nativeInfo = null) {
     const work = beginWork();
     try {
-      if (metadataOnly) bump('independentAlignmentChecks');
+      bump('independentAlignmentChecks');
       const fail = reason => {
-        if (metadataOnly) bump('independentAlignmentRejected');
+        bump('independentAlignmentRejected');
         return{reason};
       };
       if (!s.startsWith('#EXTM3U') || !/#EXTINF:/.test(s)) return fail('Invalid media playlist');
@@ -166,8 +166,8 @@
       if (!Number.isFinite(a) || !Number.isFinite(b)) return fail('Missing timeline timestamps');
       if (ch.disc !== nh.disc) return fail('Discontinuity sequence mismatch');
       if (Math.abs(a - b) <= 750 && sn === on && sn >= last) {
-        if (metadataOnly) bump('independentAlignmentNoTrimNeeded');
-        return{text: s, mode: 'exact'};
+        bump('independentAlignmentNoTrimNeeded');
+        return{mode: 'exact'};
       }
       const native = nativeInfo || inspect(original);
       if (nativeInfo) bump('playlistReuse');
@@ -183,26 +183,17 @@
       const unsafe = /#EXT-X-(?:KEY|BYTERANGE|PART|SKIP|PRELOAD-HINT|GAP)(?=:|\r?$)|#EXT-X-DISCONTINUITY(?:\r?$)/m;
       if (unsafe.test(s) || unsafe.test(original)) return fail('Overlap found; stateful HLS tags prevent safe switch' + windowText);
       if (i === 0) {
-        if (metadataOnly) bump('independentAlignmentNoTrimNeeded');
-        return{text: s, mode: 'overlap', offset, count};
+        bump('independentAlignmentNoTrimNeeded');
+        return{mode: 'overlap', offset, count};
       }
       const lines = candidate.lines, first = left[0].index, target = left[i].index;
       const discarded = lines.slice(first, target);
       if (discarded.some(l => l.startsWith('#') && !/^#(?:EXTINF:|EXT-X-PROGRAM-DATE-TIME:|EXT-X-BITRATE:)/.test(l))) return fail('Overlap found; unsafe trim tags' + windowText);
-      if (metadataOnly) {
-        bump('unusedPlaylistBuildsAvoided');
-        return{mode: 'overlap', offset, count};
-      }
-      const header = lines.slice(0, first).filter(l => !/^#EXT-X-PROGRAM-DATE-TIME:|^#EXT-X-BITRATE:/.test(l)).map(l => l.replace(/^#EXT-X-MEDIA-SEQUENCE:\d+/, '#EXT-X-MEDIA-SEQUENCE:' + start));
-      const text = [...header, '#EXT-X-PROGRAM-DATE-TIME:' + new Date(left[i].start).toISOString(), ...lines.slice(target)].join('\n');
-      return{text, mode: 'overlap', offset, count};
+      bump('unusedPlaylistBuildsAvoided');
+      return{mode: 'overlap', offset, count};
     } finally {
       endWork(work, 'playlistWorkUs');
     }
-  }
-
-  function rejection(s, original, last) {
-    return alignment(s, original, last).reason || '';
   }
 
   function diagnose(type, reason) {

@@ -150,6 +150,11 @@ fetchPaths().catch(e=>{console.error(e);process.exitCode=1});
  for(let i=0;i<16;i++){now+=250;v.currentTime+=0.25;monitorTick(250,'event');}
  now+=500;v.currentTime+=0.5;assert.equal(monitorTick(500,'event'),500);
  assert.equal(stalls,originalStalls,'advancing hidden playback with unchanged frames is healthy');assert.equal(performanceTotals.monitorEventTicks,17);
+ document.hidden=false;routeState.current={id:3,channel,playing:true,playbackConfirmed:true,nativePinned:false};playbackState.set(channel,{kind:'backup'});
+ for(let i=0;i<16;i++)step(250);
+ assert.equal(step(500),500,'confirmed backup can use steady cadence');assert(performanceTotals.stableBackupMonitorTicks>0);
+ routeState.current.backgroundPass=true;assert.equal(step(500),250,'background pass restores fast monitor cadence');
+
  })()`,{assert});
  console.log('PASS: actual monitor loop slows only confirmed native progress in foreground/background and returns to fast cadence on no progress, routing, shield, or low readiness');
 }

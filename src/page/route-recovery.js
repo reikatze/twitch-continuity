@@ -44,7 +44,7 @@ function requestDelayed(event) {
   const carrying = !!last?.backgroundPass, carryVideo = carrying ? mainVideo() : null;
   if (carrying && carryVideo?.paused && !routeRenderWatchdog.wantsPlayback(channel)) return;
   if (carrying && backgroundRestartGuard.recent(carryVideo, null, performance.now()) && (!Number.isFinite(event.verifiedAt) || Date.now() - event.verifiedAt < 0 || Date.now() - event.verifiedAt > 2000)) return;
-  const route = {...event, channel, id: ++routeId, returnAfter: nativeReturnHold.get(channel) || 0};
+  const route = createRouteTransition(null, event, {channel, returnAfter: nativeReturnHold.get(channel) || 0});
   if (early) {
     acceleratedRecoveryChannel = channel;
     acceleratedRecoveryAt = Date.now();
@@ -60,9 +60,7 @@ function requestDelayed(event) {
   status = 'Verified backup found; switching player';
   routePhase = 'Resetting to ' + event.label;
   routeSince = Date.now();
-  shieldChannel(channel, event.\u0070\u0072\u0065Roll);
-  protect(mainVideo(), channel, performance.now());
-  publishRoute();
+  prepareRoutePlayback(channel, event.\u0070\u0072\u0065Roll);
   setTimeout(() => {
     if (routeState.current?.id !== route.id || currentChannel() !== channel) return;
     if (early) {
@@ -102,6 +100,32 @@ function requestDelayed(event) {
   }, 100);
 }
 
+function createRouteTransition(base, next, overrides = {}) {
+  return {
+    ...base, ...next,
+    id: ++routeId,
+    routedAt: 0,
+    backgroundHeld: false,
+    backgroundPass: false,
+    foregroundRecoveryAt: 0,
+    transportReady: false,
+    playbackConfirmed: false,
+    catalogFallback: false,
+    renderedRenditionHeight: null,
+    catalogSize: 0,
+    catalogHeights: [],
+    activeRenditionHeight: null,
+    playing: false,
+    ...overrides
+  };
+}
+
+function prepareRoutePlayback(channel, startup, video) {
+  shieldChannel(channel, startup);
+  protect(video === undefined ? mainVideo() : video, channel, performance.now());
+  publishRoute();
+}
+
 function endRoute(reason, goLive, \u0070\u0072\u0065RollOverride) {
   const route = routeState.current;
   if (!route) return;
@@ -120,34 +144,18 @@ function endRoute(reason, goLive, \u0070\u0072\u0065RollOverride) {
       qualityRollbacks++;
       lastQuality = 'Upgrade failed; restoring previous verified rendition';
       debug('quality-rollback', {id: route.id, reason, label: old.label, tokenRef: old.tokenRef});
-      routeState.current = {
-        ...route,
-        ...old,
-        id: ++routeId,
-        backgroundHeld: false,
-        backgroundPass: false,
-        foregroundRecoveryAt: 0,
-        transportReady: false,
-        playbackConfirmed: false,
-        catalogFallback: false,
-        renderedRenditionHeight: null,
-        catalogSize: 0,
-        catalogHeights: [],
-        activeRenditionHeight: null,
-        playing: false,
+      routeState.current = createRouteTransition(route, old, {
         qualitySwitch: false,
         qualityRollback: null,
         qualityRestoring: true,
         qualityAfter: Date.now() + 60000,
         checkedEdge: old.checkedEdge,
         \u0070\u0072\u0065Roll: false
-      };
+      });
       status = 'Restoring previous verified quality';
       routePhase = status;
       routeSince = Date.now();
-      shieldChannel(route.channel, false);
-      protect(mainVideo(), route.channel, performance.now());
-      publishRoute();
+      prepareRoutePlayback(route.channel, false);
       try {
         debug('player-reset-request', {kind: 'quality-rollback', id: routeState.current.id});
         reset();

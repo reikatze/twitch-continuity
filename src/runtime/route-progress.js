@@ -42,6 +42,11 @@
       }
     }
     if (steady && fullRouteHeartbeat?.id === route.id && fullRouteHeartbeat.variant === route.variant && fullRouteHeartbeat.label === route.label && fullRouteHeartbeat.tokenRef === route.tokenRef && now >= fullRouteHeartbeat.at && now - fullRouteHeartbeat.at < 15000) {
+      if (now >= fullRouteHeartbeat.lastSentAt && now - fullRouteHeartbeat.lastSentAt < 3000) {
+        bump('routeHeartbeatsSkipped');
+        return;
+      }
+      fullRouteHeartbeat.lastSentAt = now;
       bump('compactRouteHeartbeats');
       report({
         routeEvent: 'playing',
@@ -57,7 +62,8 @@
       variant: route.variant,
       label: route.label,
       tokenRef: route.tokenRef,
-      at: now
+      at: now,
+      lastSentAt: now
     } : null;
     report({
       routeEvent: what,

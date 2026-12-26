@@ -58,11 +58,13 @@
     return'Media playlist not independently verified';
   }
 
-  function catalogAlignmentRejection(a, at, b, bt) {
-    const ai = inspect(at, a.url), bi = inspect(bt, b.url);
+  function catalogAlignmentRejection(a, at, b, bt, ai = null, bi = null) {
+    const same = a.url === b.url && at === bt;
+    ai ||= inspect(at, a.url);
+    bi ||= same ? ai : inspect(bt, b.url);
     const unsafe = /#EXT-X-(?:KEY|BYTERANGE|PART|SKIP|PRELOAD-HINT|GAP)(?=:|\r?$)|#EXT-X-DISCONTINUITY(?:\r?$)/m;
     if (!cleanIndependent(at, a.url, ai)) return independentRejection(at, ai);
-    if (!cleanIndependent(bt, b.url, bi)) return independentRejection(bt, bi);
+    if (!same && !cleanIndependent(bt, b.url, bi)) return independentRejection(bt, bi);
     if (unsafe.test(at) || unsafe.test(bt)) return'Stateful HLS tags prevent safe catalog alignment';
     if ([ai, bi].some(i => Number.isFinite(i.upcomingSeconds) && i.upcomingSeconds <= 3)) return'Continuity marker imminent';
     const ah = playlistHeader(at, ai), bh = playlistHeader(bt, bi), ae = edge(at, a.url, ai), be = edge(bt, b.url, bi);
@@ -84,8 +86,8 @@
     return'';
   }
 
-  function catalogAligned(a, at, b, bt) {
-    return!catalogAlignmentRejection(a, at, b, bt);
+  function catalogAligned(a, at, b, bt, ai = null, bi = null) {
+    return!catalogAlignmentRejection(a, at, b, bt, ai, bi);
   }
 
   function catalogTransitionAligned(prior, d, text, info, now) {
@@ -113,7 +115,8 @@
     const parts = catalogParts(anchor);
     if (!parts) return fallback('Anchor master structure unsupported');
     if (browserSupport(anchor) !== true) return fallback('Anchor codec support unconfirmed');
-    if (!catalogAligned(anchor, anchorText, anchor, anchorText)) return fallback('Anchor timeline unverified');
+    const anchorInfo = inspect(anchorText, anchor.url);
+    if (!catalogAligned(anchor, anchorText, anchor, anchorText, anchorInfo, anchorInfo)) return fallback('Anchor timeline unverified');
     const local = route.nativePinned ? variants.get(key(anchor.url)) : null;
     const localGroup = local?.url === anchor.url && local.tokenRef === anchor.tokenRef ? sourceGroup(local) : [];
     const available = route.nativePinned ? nativeGroup(anchor, [...(route.renditionChoices || []), ...(route.nativeQualityVariants || []), ...localGroup]) : route.renditionChoices || [];
@@ -147,7 +150,7 @@
             signal: controller.signal,
             recovery: true
           });
-          if (!closed && !controller.signal.aborted && activeRoute()?.id === route.id && catalogAligned(anchor, anchorText, b, text)) verified.push({b, p});
+          if (!closed && !controller.signal.aborted && activeRoute()?.id === route.id && catalogAligned(anchor, anchorText, b, text, anchorInfo)) verified.push({b, p});
         } catch {}
       });
       await raceBudget(Promise.allSettled(jobs), 850);

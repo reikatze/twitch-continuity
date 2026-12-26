@@ -112,10 +112,6 @@
     }
   }
 
-  function singleMaster(raw, base, selected, normalized = null) {
-    return materializeMaster({url: selected, masterPlan: indexMaster(normalized || normalizedMaster(raw, base))});
-  }
-
   function cleanIndependent(s, url, info = null) {
     if (!s.startsWith('#EXTM3U') || master(s) || /#EXT-X-ENDLIST|#EXT-X-GAP|#EXT-X-SKIP:/.test(s)) return false;
     const x = info || inspect(s, url);

@@ -105,7 +105,7 @@ const makeBuffer=vm.runInNewContext(bufferSource+'\ncreateBufferTracker');
  console.log('PASS: manual/preexisting/delayed pauses, channel changes, and naturally refilled buffers cannot authorize a switch');
 }
 {
- const handler=script.slice(findAnchor(script, 'function handleRouteEvent('),findAnchor(script, '\ninstall(window,report'));
+ const handler=script.slice(findAnchor(script, 'function createRouteTransition('),findAnchor(script, '\nfunction endRoute('))+'\n'+script.slice(findAnchor(script, 'function handleRouteEvent('),findAnchor(script, '\ninstall(window,report'));
  const run=vm.runInNewContext(`(()=>{
  let time=5000,status='',routePhase='',routeSince=0,routeId=3,lastQuality='',shielded=null,resetCount=0;
  const AUTO_RECOVERY=true,MIN_FALLBACK_HEIGHT=144,performance={now:()=>time},document={hidden:false};

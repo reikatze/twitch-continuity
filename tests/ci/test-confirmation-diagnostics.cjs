@@ -51,10 +51,10 @@ for(const ctx of [{hidden:false,pip:false},{hidden:false,pip:true},{hidden:true,
   f.send({__continuityBackgroundPolicy:{channel:'test',routeId:4,moving:true,at:f.now(),hidden:false}});
   assert(f.api.healthyOptionalBackup(f.workerRoute()));
  }
- f.api.routeEvent(f.workerRoute(),'playing');f.advance(2000);f.api.routeEvent(f.workerRoute(),'playing');
+ f.api.routeEvent(f.workerRoute(),'playing');f.advance(1000);f.api.routeEvent(f.workerRoute(),'playing');assert.equal(f.api.perfDelta.routeHeartbeatsSkipped,1);f.advance(2000);f.api.routeEvent(f.workerRoute(),'playing');
  assert.equal(f.posts.filter(p=>p.__localContinuity?.routeEvent==='playing').length,3);
  assert.equal(f.posts.at(-1).__localContinuity.compactHeartbeat,true);
- assert.equal(f.api.perfDelta.routeHeartbeatChecks,3);assert.equal(f.api.perfDelta.routeHeartbeatEligible,2);assert.equal(f.api.perfDelta.compactRouteHeartbeats,1);
+ assert.equal(f.api.perfDelta.routeHeartbeatChecks,4);assert.equal(f.api.perfDelta.routeHeartbeatEligible,3);assert.equal(f.api.perfDelta.compactRouteHeartbeats,1);
  f.send({__continuityLogging:'verbose'});f.api.routeEvent(f.workerRoute(),'playing');assert(!f.posts.at(-1).__localContinuity.compactHeartbeat);assert.equal(f.api.perfDelta.routeHeartbeatDetailRequired,1);
  f.flush();
 }

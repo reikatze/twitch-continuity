@@ -10,8 +10,8 @@ for(const value of ['X-TV-TWITCH-\x41\x44-ROLL-TYPE','X-TV-TWITCH-\x41\x44-COUNT
 }
 const install=vm.runInNewContext('('+script.slice(findAnchor(script, 'function install('),findAnchor(script, '\nlet status='))+')',{URL,Response,AbortController,setTimeout,clearTimeout,Date,Promise});
 const createLog=vm.runInNewContext('('+script.slice(findAnchor(script, 'function createDebugLog('),findAnchor(script, '\nconst debugLog='))+')');
-async function verifyProtocol(strict=true,protectEndpoint=true){
- const requests=[],events=[],log=createLog(),state={current:null};
+async function verifyProtocol(strict=true,protectEndpoint=true,independent=true){
+ const requests=[],events=[],log=createLog(),state=independent?{current:null}:null;
  let clean=false;
  const root='https://usher.ttvnw.net/api/channel/hls/test.m3u8',base='https://video.ttvnw.net/live/';
  const master='#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000000,RESOLUTION=1920x1080,CODECS="avc1.640028,mp4a.40.2"\n'+base+'native.m3u8\n';
@@ -36,7 +36,7 @@ async function verifyProtocol(strict=true,protectEndpoint=true){
  assert.equal(response.includes('#EXT-X-GAP'),strict);
  assert(events.some(e=>e.playback==='native-continuity'));
  assert(events.some(e=>e.playlistSample&&e.hasContinuityMarkers&&e.roll==='\x6d\x69\x64\x2d\x72\x6f\x6c\x6c'));
- assert(events.some(e=>e.sweepFinished&&e.continuityFound>0&&e.failures===0));
+ if(independent)assert(events.some(e=>e.sweepFinished&&e.continuityFound>0&&e.failures===0));else {assert(!events.some(e=>e.sweepStarted||e.routeCandidate));assert(!requests.some(u=>u.includes('gql.twitch.tv')||u.includes('player_type=')));}
  const result=await scope.fetch(base+'segment-0.ts');
  assert.equal(result.status,strict?410:200);
  clean=true;
@@ -45,9 +45,9 @@ async function verifyProtocol(strict=true,protectEndpoint=true){
  assert(events.some(e=>e.playback==='clean'));
  const snapshot=log.snapshot();assert.equal(snapshot.schema,3);
  const text=JSON.stringify(snapshot);
- assert(text.includes('continuityFound'));assert(text.includes('hasContinuityMarkers'));assert(!text.includes('PRIVATE_TOKEN'));
+ if(independent)assert(text.includes('continuityFound'));assert(text.includes('hasContinuityMarkers'));assert(!text.includes('PRIVATE_TOKEN'));
 }
-(async()=>{await verifyProtocol();await verifyProtocol(false,false);console.log('PASS: exact Twitch protocol literals, both endpoint settings, marked media detection, strict/off settings, native recovery, versioned neutral log fields and privacy')})().catch(e=>{console.error(e);process.exitCode=1});
+(async()=>{await verifyProtocol();await verifyProtocol(false,false);await verifyProtocol(true,true,false);await verifyProtocol(false,false,false);console.log('PASS: exact Twitch protocol literals, both endpoint settings, marked media detection, strict/off settings, native recovery, versioned neutral log fields and privacy')})().catch(e=>{console.error(e);process.exitCode=1});
 
 // Access private helpers in this isolated fixture only, not the actual userscript.
 const engineSource=script.slice(findAnchor(script, 'function install('),findAnchor(script, '\nlet status='));
@@ -115,6 +115,11 @@ testPerformance().catch(e=>{console.error(e);process.exitCode=1});
  playbackState.set('a',{kind:'clean'});v2.isConnected=false;now+=250;assert.equal(mainVideo(),v1);assert.equal(scans,3);
  channel='b';now+=100;assert.equal(mainVideo(),v1);assert.equal(scans,4,'channel changes must invalidate cached element');
  assert.equal(performanceTotals.videoCacheHits,1);
+ playbackState.set('b',{kind:'native-continuity'});beginMonitorVideoSample();
+ assert.equal(mainVideo(),v1);const before=scans;assert.equal(mainVideo(),v1);assert.equal(scans,before);
+ routeState.current={id:9,channel:'b',playing:false};assert.equal(mainVideo(),v1);assert.equal(scans,before+1);
+ endMonitorVideoSample();assert.equal(mainVideo(),v1);assert.equal(scans,before+2);
+ assert.equal(performanceTotals.monitorVideoScansAvoided,1);
  })()`,{assert});
  console.log('PASS: steady-playback video cache, immediate critical and disconnected-video rescans, channel invalidation');
 }
@@ -267,7 +272,7 @@ testCancellationAndStaticMetrics().catch(e=>{console.error(e);process.exitCode=1
    return vm.runInNewContext('('+body.slice(0,body.lastIndexOf('\n}'))+'\nreturn {'+names+'};\n})',{URL,Response,AbortController,setTimeout,clearTimeout,Date,Promise});
  }
  const scope=()=>({location:{href:'https://www.twitch.tv/test'},fetch:async()=>new Response('')});
- const next=expose(script,'singleMaster,indexMaster,normalizedMaster,masterAvailable,materializeMaster,perfDelta,inspect,playlistHeader,seq,disc')(scope(),()=>{});
+ const next=expose(script,'indexMaster,normalizedMaster,masterAvailable,materializeMaster,perfDelta,inspect,playlistHeader,seq,disc')(scope(),()=>{});
  const base='https://video.ttvnw.net/live/master.m3u8';
  const u=new URL('one.m3u8',base).href,v=new URL('two.m3u8',base).href;
  const raw='#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-MEDIA:TYPE=VIDEO,GROUP-ID="a",NAME="a",URI="a.m3u8"\n#EXT-X-MEDIA:TYPE=VIDEO,GROUP-ID="b",NAME="b",URI="b.m3u8"\n#EXT-X-STREAM-INF:BANDWIDTH=1000,VIDEO="a",CODECS="avc1.640028,mp4a.40.2"\n#comment skipped\none.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=2000,VIDEO="b"\ntwo.m3u8\n#EXT-X-I-FRAME-STREAM-INF:URI="iframe.m3u8"\n#EXT-X-STREAM-INF:BANDWIDTH=3000,VIDEO="b"\none.m3u8\n';
@@ -277,7 +282,7 @@ testCancellationAndStaticMetrics().catch(e=>{console.error(e);process.exitCode=1
  assert.equal(plan.outputs.size,2);assert.equal(plan.parts.length,0);assert.equal(next.perfDelta.masterOutputs,2);assert.equal(next.perfDelta.masterOutputReuse,1);
  assert(!next.masterAvailable({url:base,masterPlan:plan}));
  for(const extra of ['#EXT-X-MEDIA:TYPE=AUDIO,URI="audio.m3u8"\n','#EXT-X-SESSION-KEY:METHOD=AES-128,URI="key"\n']){
-   assert.equal(next.singleMaster(raw+extra,base,u),null);
+   assert.equal(next.materializeMaster({url:u,masterPlan:next.indexMaster(next.normalizedMaster(raw+extra,base))}),null);
  }
  const p='#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:123\n#EXT-X-DISCONTINUITY-SEQUENCE:42\n#EXT-X-PROGRAM-DATE-TIME:2026-12-21T06:00:00Z\n#EXTINF:2,live\nfile.ts\n';
  const info=next.inspect(p,base);assert.equal(next.seq(p,info),123);assert.equal(next.disc(p,info),42);assert.equal(next.playlistHeader(p,info).firstDate,Date.parse('2026-12-21T06:00:00Z'));assert(next.perfDelta.headerCacheHits>=2);
@@ -359,3 +364,14 @@ testEngineModesAndRouteCancellation().catch(e=>{console.error(e);process.exitCod
 }
 
 golden.finish();
+
+{
+ const exposed=engineSource.slice(0,engineSource.lastIndexOf('\n}'))+'\nreturn {newQuietTimeline,rememberActualMedia,inspect,perfDelta,history:()=>actualMediaHistory.size,timeline:()=>quietTimeline};\n}';
+ const make=vm.runInNewContext('('+exposed+')',{URL,Response,AbortController,setTimeout,clearTimeout,Date,Promise});
+ const scope={location:{href:'https://www.twitch.tv/test'},fetch:async()=>new Response('')},events=[],route={id:8,channel:'test',tokenRef:'fixture'};
+ const api=make(scope,e=>events.push(e),144,null,false,true,{current:route},false);
+ api.newQuietTimeline(route);const text='#EXTM3U\n#EXTINF:2,live\nfirst.ts\n#EXTINF:2,live\nsecond.ts\n';
+ api.rememberActualMedia(api.inspect(text,'https://video.ttvnw.net/live/test.m3u8'),8,'test','https://video.ttvnw.net/live/test.m3u8');
+ assert.equal(api.timeline(),null);assert.equal(api.history(),0);assert.equal(api.perfDelta.quietTimelinesSkipped,1);assert.equal(api.perfDelta.quietHistorySkipped,1);assert(!events.some(e=>e.quietTimeline));
+ console.log('PASS: disabled quiet fallback skips timeline allocation, history and worker notifications');
+}

@@ -49,12 +49,12 @@ function media(seq,count,marked=false){return '#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:'+
  e.bind(route,target);
  const policy=(extra={})=>{state.backgroundPolicy={channel:'test',routeId:route.id,hidden:false,moving:true,at:now,...extra};};
  const advance=n=>{now+=n;policy();};
- // Alignment's metadata path still performs all safety checks; the original trim remains identical.
+ // Metadata-only alignment keeps the actual overlap and unsafe-tag validation.
  const earlier=media(98,8),native=media(100,6),backup=media(100,4);
- const old=e.alignment(earlier,native,0),lean=e.alignment(earlier,native,0,null,null,true);
- assert.equal(old.mode,'overlap');assert(old.text.includes('#EXT-X-MEDIA-SEQUENCE:100'));assert.equal(lean.mode,old.mode);assert.equal(lean.count,old.count);assert.equal(lean.text,undefined);
+ const lean=e.alignment(earlier,native,0);
+ assert.equal(lean.mode,'overlap');assert.equal(lean.count,6);assert.equal(lean.text,undefined);
  const unsafe=earlier.replace('#EXTINF:2,live','#EXT-X-KEY:METHOD=NONE\n#EXTINF:2,live');
- assert.equal(e.alignment(unsafe,native,0).reason,e.alignment(unsafe,native,0,null,null,true).reason);
+ assert.match(e.alignment(unsafe,native,0).reason,/stateful HLS tags/);
  assert(e.perfDelta.unusedPlaylistBuildsAvoided>0);assert.equal(e.perfDelta.independentAlignmentChecks,2);assert.equal(e.perfDelta.independentAlignmentRejected,1);
  // Healthy 30-second cadence, freshly checked media and no cached token/master request.
  advance(15000);assert(e.healthyOptionalBackup(route));await e.checkUpgrade(route,native,backup);assert.equal(mediaCalls,0);assert.equal(tokenCalls,1);
@@ -72,7 +72,7 @@ function media(seq,count,marked=false){return '#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:'+
  advance(15000);await e.checkUpgrade(route,native,backup,true);assert(tokenCalls>3);assert(mediaCalls>5);
  assert(e.perfDelta.optionalUpgradeChecksSkipped>0);assert(e.perfDelta.optionalUpgradeMasterReuses>0);assert(e.perfDelta.optionalUpgradeMasterRefreshes>0);assert.equal(e.perfDelta.optionalUpgradeChecksConsidered,6);assert.equal(e.perfDelta.optionalUpgradeHealthyChecks,5);assert.equal(e.perfDelta.optionalUpgradeUrgentChecks,1);assert(e.perfDelta.optionalUpgradeMasterTokenUnavailable>0);
  // A full event after transition/interval/verbose; every heartbeat still delivered immediately.
- events=[];policy();e.routeEvent(route,'playing');now+=1000;policy();e.routeEvent(route,'playing');
+ events=[];policy();e.routeEvent(route,'playing');now+=1000;policy();e.routeEvent(route,'playing');assert.equal(events.length,1);assert.equal(e.perfDelta.routeHeartbeatsSkipped,1);now+=2000;policy();e.routeEvent(route,'playing');
  assert.equal(events.length,2);assert.equal(events[0].compactHeartbeat,undefined);assert.equal(events[1].compactHeartbeat,true);assert.equal(events[1].label,route.label);
  now+=15000;policy();e.routeEvent(route,'playing');assert.equal(events.at(-1).compactHeartbeat,undefined);
  e.routeEvent(route,'rendition-requested',{qualityHeight:720});e.routeEvent(route,'playing');assert.equal(events.at(-1).compactHeartbeat,undefined);

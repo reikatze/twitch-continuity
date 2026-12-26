@@ -83,10 +83,6 @@ const report = (event, origin = 'page', at) => {
     if (typeof signalMonitor === 'function' && event.channel === currentChannel()) signalMonitor(event.routeEvent !== 'playing');
     return;
   }
-  if (event?.overlapReplacement) {
-    overlapReplacements += event.overlapReplacement;
-    return;
-  }
   if (event?.sweepStarted) {
     if (event.channel.toLowerCase() !== currentChannel()) return;
     if (sweepChannel !== event.channel) {
@@ -106,9 +102,6 @@ const report = (event, origin = 'page', at) => {
     lastSweep = (event.reduced ? 'Reduced: ' : event.kind === 'preferred' ? 'Preferred: ' : 'Full: ') + event.checked + '/' + event.total + ' checked; ' + event.continuityFound + ' with Continuity markers; ' + event.failures + ' other rejections; ' + event.selected;
     return;
   }
-  if (event?.probeReset) {
-    return;
-  }
   if (event?.probeStarted) {
     probeCount += event.probeStarted;
     return;
@@ -120,18 +113,6 @@ const report = (event, origin = 'page', at) => {
       map.set(event.label, event.outcome);
       catalogRevision++;
     }
-    return;
-  }
-  if (event?.backupLoss) {
-    backupLosses += event.backupLoss;
-    return;
-  }
-  if (event?.retrySearch) {
-    retrySearches += event.retrySearch;
-    return;
-  }
-  if (event?.backupReacquired) {
-    reacquiredBackups += event.backupReacquired;
     return;
   }
   if (event?.continuityEndpointBlocked === 1) {
@@ -167,11 +148,9 @@ const report = (event, origin = 'page', at) => {
   }
   if (typeof event === 'string') {
     if (!routeState.current) status = event;
-    intercepted++;
     return;
   }
   if (!event || typeof event.status !== 'string') return;
-  intercepted++;
   if (event.channel && event.channel.toLowerCase() !== currentChannel()) return;
   if (routeState.current?.channel === currentChannel()) return;
   status = event.status;
@@ -200,12 +179,5 @@ const report = (event, origin = 'page', at) => {
     if (typeof signalMonitor === 'function') signalMonitor(old?.kind !== event.playback);
     if (event.playback === 'native-continuity') trackContinuity('continuity-event', {\u0070\u0072\u0065Roll, hidden: document.hidden}, channel); else if (event.playback === 'clean') trackContinuity('native-clean', {nativeHeight: event.nativeHeight}, channel);
     if (event.playback === 'native-continuity' && channel === currentChannel()) protect(mainVideo(), channel, performance.now());
-  }
-  if (event.replaced === true && typeof event.channel === 'string') {
-    replaced++;
-    lastBackupAt.set(event.channel.toLowerCase(), Date.now());
-    const now = Date.now(), previous = recentEvents.get(event.channel) || 0;
-    if (now - previous > 30000) interceptedEvents++;
-    recentEvents.set(event.channel, now);
   }
 };

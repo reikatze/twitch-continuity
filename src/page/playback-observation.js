@@ -4,7 +4,6 @@ let logVideo = null,
   logSampleAt = -Infinity,
   logProgressAt = 0,
   logTime = null,
-  logFrames = null,
   logPresented = null,
   logStateKey = null,
   logNoProgress = false,
@@ -85,7 +84,6 @@ function observePlayback(v, channel, now, quality = readVideoQuality(v), underfl
   if (v !== logVideo) {
     logVideo = v;
     logTime = sample.time;
-    logFrames = sample.frames;
     logPresented = presented;
     logProgressAt = now;
     logNoProgress = false;
@@ -107,7 +105,6 @@ function observePlayback(v, channel, now, quality = readVideoQuality(v), underfl
     });
   }
   logTime = sample.time;
-  logFrames = sample.frames;
   logPresented = presented;
   const stalled = !!v && (!v.paused || underflow) && !v.seeking && !v.ended && now - logProgressAt >= 3000;
   if (stalled !== logNoProgress) {

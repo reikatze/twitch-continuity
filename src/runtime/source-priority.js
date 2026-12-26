@@ -144,12 +144,16 @@
   }
 
   function warm(root, force = false, selective = false) {
+    if (!routeState) {
+      bump('disabledBackupWarmupsSkipped');
+      return;
+    }
     if (root.pending || (!force && Date.now() - root.warmed < 20000)) {
       bump('warmReuse');
       return;
     }
     const now = Date.now();
-    const order = freshOnly && routeState ? sourceOrder(root, types) : types;
+    const order = sourceOrder(root, types);
     const prior = new Map((root.candidates || []).map(pool => [pool.type, pool]));
     const stale = order.filter(type => masterDue(prior.get(type), now));
     const urgent = stale.filter(type => masterDue(prior.get(type), now, 24000));
@@ -181,7 +185,7 @@
   }
 
   function prepareUpcoming(v, info) {
-    if (!freshOnly || !routeState || info.hasContinuityMarkers || !Number.isFinite(info.upcomingStart)) return;
+    if (!routeState || info.hasContinuityMarkers || !Number.isFinite(info.upcomingStart)) return;
     const root = v.root, now = Date.now();
     if (!root) return;
     if (root.upcomingStart === info.upcomingStart || now - (root.upcomingAt ?? -Infinity) < 12000) return;

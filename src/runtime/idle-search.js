@@ -18,7 +18,7 @@
     const finish = (result) => report({idleSearchResult: true, id: job?.id, channel: job?.channel, result});
     if (job?.routeId != null) {
       const originalRoute = activeRoute(), route = originalRoute && renditionView(originalRoute);
-      if (!freshOnly || !routeState || !Number.isInteger(job.id) || !route || route.id !== job.routeId || route.channel !== job.channel || routeBound !== route.id || !route.playing || route.recovering || route.backgroundHeld || route.backgroundPass || route.stagnant || idleSearch || monitorBusy || standbyBusy === route.id || now - lastRoutedRequestAt < 7000 || now - lastRoutedRequestAt > 120000) {
+      if (!routeState || !Number.isInteger(job.id) || !route || route.id !== job.routeId || route.channel !== job.channel || routeBound !== route.id || !route.playing || route.recovering || route.backgroundHeld || route.backgroundPass || route.stagnant || idleSearch || monitorBusy || standbyBusy === route.id || now - lastRoutedRequestAt < 7000 || now - lastRoutedRequestAt > 120000) {
         finish('Not eligible; routed player requests take priority');
         return;
       }
@@ -50,7 +50,7 @@
       }
       return;
     }
-    if (!freshOnly || !routeState || !job || !Number.isInteger(job.id) || backgroundSuppressNative(job.channel) || activeRoute() || idleSearch || !v || !st || v.root.channel !== job.channel || roots.get(job.channel) !== v.root || now - (st.lastNativeAt ?? 0) < 7000 || now - (st.lastNativeAt ?? 0) > 120000 || st.busy || st.using || st.losses >= maxLosses || now < st.coolUntil || now < st.next) {
+    if (!routeState || !job || !Number.isInteger(job.id) || backgroundSuppressNative(job.channel) || activeRoute() || idleSearch || !v || !st || v.root.channel !== job.channel || roots.get(job.channel) !== v.root || now - (st.lastNativeAt ?? 0) < 7000 || now - (st.lastNativeAt ?? 0) > 120000 || st.busy || now < st.next) {
       finish('Not eligible; normal requests or search take priority');
       return;
     }

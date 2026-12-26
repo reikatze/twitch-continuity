@@ -52,6 +52,10 @@
   const actualMediaHistory = new Map();
 
   function rememberActualMedia(info, id, channel, base) {
+    if (!quietEnabled || strict || !routeState) {
+      bump('quietHistorySkipped');
+      return;
+    }
     for (const z of info.segments) {
       if (!z.url) continue;
       const known = actualMediaHistory.get(z.url);
@@ -103,7 +107,7 @@
   }
 
   function newQuietTimeline(route) {
-    quietTimeline = strict ? null : {
+    quietTimeline = strict || !quietEnabled ? null : {
       id: route.id,
       channel: route.channel,
       tokenRef: route.tokenRef,
@@ -123,7 +127,7 @@
       lastSignal: -Infinity,
       startupSignals: 0
     };
-    if (quietTimeline) quietSignal(quietTimeline, 'reset');
+    if (quietTimeline) quietSignal(quietTimeline, 'reset'); else bump('quietTimelinesSkipped');
   }
 
   function invalidateQuietTimeline(q, reason) {

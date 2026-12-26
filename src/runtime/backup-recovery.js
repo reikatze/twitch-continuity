@@ -68,7 +68,7 @@
             failure(d, 'Missing live edge timestamp');
             return;
           }
-          const alignmentReason = catalogAlignmentRejection(d, text, d, text);
+          const alignmentReason = catalogAlignmentRejection(d, text, d, text, info, info);
           if (alignmentReason) {
             failure(d, alignmentReason);
             return;
@@ -161,8 +161,8 @@
 
   function directBackupEligible(route, binding, optional = false) {
     const current = routeState?.current, p = freshPlaybackPolicy(route.channel, route.id);
-    if (optional) return!!(freshOnly && route.playing && current?.id === route.id && current.playing && !current.backgroundHeld && !current.recovering && !current.qualitySwitch && !current.qualityRestoring && binding && binding === catalogBinding && !binding.recovering && p && !p.held && optionalPassRecoveryAllowed(route));
-    return!!(freshOnly && route.nativePinned && route.playing && !current?.backgroundHeld && !current?.backgroundPass && !current?.qualitySwitch && !current?.qualityRestoring && current?.id === route.id && current.recovering && current.catalogSize > 1 && binding && binding === catalogBinding && binding.recovering && p && !p.hidden && !p.pip && !p.held && !p.pass && !p.intentionalPause);
+    if (optional) return!!(route.playing && current?.id === route.id && current.playing && !current.backgroundHeld && !current.recovering && !current.qualitySwitch && !current.qualityRestoring && binding && binding === catalogBinding && !binding.recovering && p && !p.held && optionalPassRecoveryAllowed(route));
+    return!!(route.nativePinned && route.playing && !current?.backgroundHeld && !current?.backgroundPass && !current?.qualitySwitch && !current?.qualityRestoring && current?.id === route.id && current.recovering && current.catalogSize > 1 && binding && binding === catalogBinding && binding.recovering && p && !p.hidden && !p.pip && !p.held && !p.pass && !p.intentionalPause);
   }
 
   async function recoverDirectBackup(route, binding, base, info, optional = false, baseline = NaN, offer = null, pass = null) {

@@ -349,7 +349,7 @@ testEngineModesAndRouteCancellation().catch(e=>{console.error(e);process.exitCod
  const source=script.slice(findAnchor(script, 'function playbackContext('),findAnchor(script, 'function mainVideo('))+script.slice(findAnchor(script, 'let logVideo=null,'),findAnchor(script, "\nfor(const name of ['playing'"));
  const events=[],performanceTotals={videoSnapshotsBuilt:0,videoSnapshotsAvoided:0,logSuppressed:0};
  let quietReads=0;
- const c={performanceTotals,loggingMode:'adaptive',quietStats:()=>{quietReads++;return {quietTotalSeconds:0};},debugLog:{alias:()=> 'channel-1'},bufferedAhead:()=>5,routeState:{current:null},routePhase:'Ready',playbackState:new Map([['test',{kind:'clean'}]]),document:{hidden:false},shielded:null,debug:(event,data)=>events.push({event,data})};
+ const c={performanceTotals,loggingMode:'adaptive',quietStats:()=>{quietReads++;return {quietTotalSeconds:0};},debugLog:{alias:()=> 'channel-1'},bufferedAhead:()=>5,routeState:{current:null},routePhase:'Ready',playbackState:new Map([['test',{kind:'clean'}]]),document:{hidden:false},actualDocumentHidden:doc=>!!doc.hidden,shielded:null,debug:(event,data)=>events.push({event,data})};
  const observe=vm.runInNewContext(source+'\nobservePlayback',c);
  const v={currentTime:0,videoWidth:1920,videoHeight:1080,readyState:4,networkState:2,paused:false,seeking:false,ended:false,muted:false,volume:1};
  const q={totalVideoFrames:0,droppedVideoFrames:0};

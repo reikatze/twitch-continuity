@@ -8,6 +8,7 @@ function fixture(){
  return vm.runInNewContext(`(()=>{
   let now=0,pref=false,channel='test',policy,video,tail=false;
   const events=[],navigator={userActivation:{isActive:false,hasBeenActive:false}},document={hidden:false,addEventListener(){}};
+  const actualDocumentHidden=()=>document.hidden;
   const performance={now:()=>now},performanceTotals={styleWritesAvoided:0},debug=(name,data)=>events.push({name,data}),debugLog={alias:()=> 'channel-1'};
   const savedMutePreference=()=>pref,captureAudio=v=>({muted:pref??v.muted,volume:v.volume}),playbackContext=()=>({visual:true,pip:false}),currentChannel=()=>channel,mainVideo=()=>video,presentedFrames=()=>100;
   const QUIET_CONTINUITY_EVENTS=true,routeState={current:null},playbackState=new Map(),quietTailGate={allow:()=>tail};

@@ -171,7 +171,7 @@ const playbackNudgeTracker = createNudgeTracker((kind, data) => {
   debug(event, {...data, channel: debugLog.alias(data.channel)});
 });
 
-function nudgePlayback(v, kind, channel, id, hidden = document.hidden, pip = playbackContext(v).pip) {
+function nudgePlayback(v, kind, channel, id, hidden = actualDocumentHidden(), pip = playbackContext(v).pip) {
   recoveryAttempts++;
   lastRecoveryStatus = 'Playback resume requested';
   performanceTotals.playbackNudges++;

@@ -102,7 +102,7 @@ Fetch interception is limited to HTTP(S) destinations under `twitch.tv` and `ttv
 | Restore overlay size and position | Header **Reset Position** button |
 | Exclude or re-enable the current channel | Heart button beside **Reset Position** |
 
-Hiding or minimizing the overlay does not disable the continuity engine. The heart is gray when continuity is enabled and filled with the configured border color when the channel is excluded. Channel exceptions are saved locally per Twitch origin and take effect after an automatic page reload. Excluded channels run only the lightweight exception controls, with no continuity fetch or worker interception, playback monitors, or diagnostic recording. Navigating between excluded and enabled channels also reloads the page. Overlay layout, visibility, and appearance preferences are remembered where browser site storage is available.
+Hiding or minimizing the overlay does not disable the continuity engine. The heart is gray when continuity is enabled and filled with the configured border color when the channel is excluded. Channel exceptions are saved locally per Twitch origin and take effect after an automatic page reload. Excluded channels run only the lightweight exception controls, without foreground emulation, with no continuity fetch or worker interception, playback monitors, or diagnostic recording. Navigating between excluded and enabled channels also reloads the page. Overlay layout, visibility, and appearance preferences are remembered where browser site storage is available.
 
 ### What the overlay shows
 
@@ -131,6 +131,7 @@ Expand **Configurable options** in the overlay to change playback, logging, and 
 | Quiet fallback | On | On / Off | Temporarily mutes playback and hides the inline video during a recognized continuity event when replacement is unavailable. In PiP, the video remains visible and only audio is muted. The script restores inline visibility when the event ends and attempts to restore the original audio when audible playback is permitted. Clean playback can continue muted while waiting for permission. |
 | Endpoint protection | On | On / Off | Intercepts fetch requests to one specific continuity-related Twitch endpoint, returning an empty successful response locally instead of sending the matching request. It does not indiscriminately block Twitch API traffic. Disable it and reload if endpoint-related functionality is affected. |
 | Strict marked segments | Off | On / Off | Experimental mode that marks explicitly identified media segments as HLS gaps and rejects requests for those segments. Enable only if needed for testing; it can cause buffering, stalls, or skipped playback. |
+| Foreground emulation | On | On / Off | Presents foreground visibility to Twitch while retaining genuine visibility for continuity recovery. Reload to apply. Does not override browser scheduling or freezing. |
 | Automatic recovery | On | On / Off | Enables automatic recovery actions for eligible playback problems, including stalled playback, startup issues, and certain stagnant routes. |
 | Adaptive request protection | On | On / Off | Applies scoped cooldowns to script-generated requests after rate limits or authorization/access denials. Respects available retry timing and reduces repeated requests. It may delay backup searches while a cooldown is active. |
 | Logging detail | Adaptive | Minimal, Adaptive, Verbose | Controls the amount of playback diagnostic information retained. See the logging modes below. |
@@ -346,6 +347,8 @@ The build also supports `--readable` to assemble readable output without replaci
 Automated validation uses Node.js synthetic fixtures and static checks only. No npm dependencies, browser installation, or live Twitch session are needed. Browser-specific visual behavior is not covered by these tests.
 
 Focused component tests load named declarations or selected runtime source files directly through `tests/ci/component-loader.cjs`, with explicit synthetic dependencies and isolated execution contexts. Shared clocks and playlist fixtures live in `tests/ci/component-fixtures.cjs`. Prefer these helpers for isolated behavior; retain assembled or compiled-script tests for interactions between components, source assembly and distribution validation.
+
+Foreground emulation is restricted to supported Twitch documents and does not modify browser prototypes, focus, or other sites. The script retains genuine visibility for Picture-in-Picture, background recovery, and update checks. The monitoring scheduler uses media and worker events alongside its timer, records observation gaps over three seconds or lifecycle resumption, and requires fresh playback evidence before monitor-driven recovery. Genuine browser visibility, background restart allowances, and deliberate viewer pauses remain authoritative. A buffered rendition switch also requires current monitoring evidence. A frozen or discarded tab cannot be kept running by this userscript. Disable Foreground emulation and reload if Twitch behavior is affected.
 
 ### GitHub Actions
 

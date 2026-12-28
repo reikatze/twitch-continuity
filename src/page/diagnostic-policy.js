@@ -83,6 +83,9 @@ function createDiagnosticPauseGate(emit) {
     sample,
     manual,
     finish,
+    rebase() {
+      playing = candidate = interaction = null;
+    },
     permits,
     get paused() {
       return!!active;
@@ -186,3 +189,7 @@ function debug(event, data = {}, source = 'page', dedupMs = 0) {
   } catch {}
 }
 debug('session-start', {kind: '__TC_VERSION__', result: 'Edge ' + (navigator.userAgent.match(/Edg\/([\d.]+)/)?.[1] || 'not detected')});
+{
+  const state = foregroundVisibility.snapshot();
+  debug('visibility-emulation', {kind: state.reason, result: state.active ? 'Active' : 'Inactive', hidden: state.hidden});
+}

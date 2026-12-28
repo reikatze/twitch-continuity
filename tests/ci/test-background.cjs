@@ -1,7 +1,7 @@
 const {findAnchor}=require('./source-anchor.cjs');
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const src=fs.readFileSync('twitch-continuity.user.js','utf8');
-function extract(a,b,n){return vm.runInNewContext(src.slice(findAnchor(src, a),findAnchor(src, b))+'\n'+n);}
+function extract(a,b,n){return vm.runInNewContext(src.slice(findAnchor(src, a),findAnchor(src, b))+'\n'+n,{actualDocumentHidden:doc=>!!doc.hidden});}
 const makeRoute=extract('function createRouteRenderWatchdog(','function createBufferedStallTracker(','createRouteRenderWatchdog');
 const makeStall=extract('function createBufferedStallTracker(','function recoveryErrorName(','createBufferedStallTracker');
 const makeBuffer=extract('function createBufferTracker(','const bufferTracker=','createBufferTracker');

@@ -49,7 +49,7 @@ function togglePanel() {
   const leds = [];
   function setWorking(active) {
     working = !!active;
-    const next = working && ledsEnabled && !document.hidden;
+    const next = working && ledsEnabled && !actualDocumentHidden();
     if (next === ledsRunning) return;
     ledsRunning = next;
     for (const animation of ledAnimations) animation.cancel();
@@ -338,6 +338,7 @@ function togglePanel() {
   optionDropdown('blockEndpoint', 'Endpoint protection', toggleEntries('blockEndpoint'));
   optionDropdown('strictSegments', 'Strict marked segments', toggleEntries('strictSegments'));
   optionDropdown('autoRecovery', 'Automatic recovery', toggleEntries('autoRecovery'));
+  optionDropdown('foregroundEmulation', 'Foreground emulation', toggleEntries('foregroundEmulation'));
   optionDropdown('adaptiveRequestProtection', 'Adaptive request protection', toggleEntries('adaptiveRequestProtection'));
   const optionActions = document.createElement('div');
   Object.assign(optionActions.style, {display: 'flex', gap: '5px', marginTop: '6px', flexWrap: 'wrap'});
@@ -462,8 +463,8 @@ function togglePanel() {
   overlayWidth();
 }
 window.addEventListener('resize', () => panelLayout?.apply());
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden) panelLayout?.setWorking?.(false);
+onActualVisibilityChange(() => {
+  if (actualDocumentHidden()) panelLayout?.setWorking?.(false);
 });
 window.addEventListener('keydown', e => {
   if (e.altKey && e.shiftKey && e.code === 'KeyL') {

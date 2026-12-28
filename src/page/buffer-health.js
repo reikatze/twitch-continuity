@@ -6,7 +6,7 @@ function bufferedAhead(v) {
   return 0;
 }
 
-function createBufferTracker(emit) {
+function createBufferTracker(emit, observationsCurrent = () => true) {
   let episode = null, episodes = 0, autoPauses = 0, totalMs = 0, lastMs = 0, manualUntil = -Infinity;
   function finish(now, reason) {
     if (!episode) return;
@@ -66,7 +66,7 @@ function createBufferTracker(emit) {
     return true;
   }
   function canSwitch(v, channel, now, ahead) {
-    return match(v, channel) && now - episode.started >= 3000 && (!v.paused || episode.autoPaused) && v.readyState <= 2 && ahead <= 0.75;
+    return observationsCurrent() && match(v, channel) && now - episode.started >= 3000 && (!v.paused || episode.autoPaused) && v.readyState <= 2 && ahead <= 0.75;
   }
   return{
     event,
@@ -91,7 +91,7 @@ const bufferTracker = createBufferTracker((name, data) => {
   const{hidden, pip} = playbackContext(mainVideo());
   recordRecoveryVisibility(name === 'buffer-underflow-start' ? 'underflows' : name === 'buffer-underflow-paused' ? 'underflowPauses' : 'underflowsEnded', hidden, pip);
   debug(name, {...data, channel: debugLog.alias(data.channel), hidden, pip});
-});
+}, () => !monitorScheduler.requiresRebase());
 
 function bufferingEligible(v, channel) {
   const route = routeState.current, state = playbackState.get(channel);

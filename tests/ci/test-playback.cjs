@@ -76,7 +76,7 @@ async function verifyNudge(){
  const body=script.slice(findAnchor(script, 'function createNudgeTracker('),findAnchor(script, 'function recoveryErrorName('))+script.slice(findAnchor(script, 'function recoveryErrorName('),findAnchor(script, 'const routeRenderWatchdog='));
  const events=[],totals={playbackNudges:0,playbackNudgeResolved:0,playbackNudgeRejected:0};let calls=0;
  const video={play(){calls++;return Promise.reject({name:'AbortError',message:'https://example.test/PRIVATE_TOKEN'});},pause(){throw Error('must not pause');}};
- const doc={hidden:true};const ctx={performance:{now:()=>0},document:doc,playbackContext:()=>({hidden:doc.hidden,pip:false}),performanceTotals:totals,recoveryAttempts:0,lastRecoveryStatus:'',currentChannel:()=> 'test',mainVideo:()=>video,routeState:{current:{id:4}},debugLog:{alias:()=> 'channel-1'},debug:(event,data)=>events.push({event,data})};
+ const doc={hidden:true};const ctx={performance:{now:()=>0},document:doc,actualDocumentHidden:()=>doc.hidden,playbackContext:()=>({hidden:doc.hidden,pip:false}),performanceTotals:totals,recoveryAttempts:0,lastRecoveryStatus:'',currentChannel:()=> 'test',mainVideo:()=>video,routeState:{current:{id:4}},debugLog:{alias:()=> 'channel-1'},debug:(event,data)=>events.push({event,data})};
  const {nudgePlayback:nudge,recoveryVisibilityStats:stats}=vm.runInNewContext(body+'\n({nudgePlayback,recoveryVisibilityStats})',ctx);
  nudge(video,'buffered-stall','test',4);await Promise.resolve();await new Promise(r=>setImmediate(r));
  assert.equal(calls,1);assert.equal(totals.playbackNudgeRejected,1);assert(events.some(e=>e.event==='recovery-failed'&&e.data.reason==='AbortError'));assert(!JSON.stringify(events).includes('PRIVATE_TOKEN'));

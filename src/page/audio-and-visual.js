@@ -148,7 +148,7 @@ function restore(target = null, forceSound = false, gesture = false, evidence = 
   debug('quiet-fallback-released', {
     muted: original?.muted,
     kind: forceSound ? 'manual' : 'automatic',
-    hidden: document.hidden,
+    hidden: actualDocumentHidden(),
     shieldMode: releasedMode,
     visualShieldApplied: false,
     ...(evidence || {}),

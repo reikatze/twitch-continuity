@@ -109,6 +109,7 @@ const makeBuffer=vm.runInNewContext(bufferSource+'\ncreateBufferTracker');
  const run=vm.runInNewContext(`(()=>{
  let time=5000,status='',routePhase='',routeSince=0,routeId=3,lastQuality='',shielded=null,resetCount=0;
  const AUTO_RECOVERY=true,MIN_FALLBACK_HEIGHT=144,performance={now:()=>time},document={hidden:false};
+ const actualDocumentHidden=()=>document.hidden;
  const video={paused:true,readyState:2,seeking:false,ended:false},base={id:3,channel:'test',nativePinned:true,playing:true,tokenRef:'token-1',nativeHeight:1080,label:'1080p'};
  const routeState={current:{...base}},performanceTotals={stagnationSwitches:0,stagnationSwitchesSucceeded:0};
  const currentChannel=()=>'test',mainVideo=()=>video,bufferedAhead=()=>0.06,findReset=()=>()=>resetCount++;
@@ -152,8 +153,10 @@ const makeBuffer=vm.runInNewContext(bufferSource+'\ncreateBufferTracker');
  vm.runInNewContext(`(()=>{
  let now=1000,channel='test',previous=null,lastTime=0,lastFrames=null,sameSince=0,recoverySince=0,start=0,total=0,stalls=0,ends=0;
  let quietChannel='',returningChannel='',routeSince=Date.now(),routePhase='',lastQuality='',logNoProgress=false,shielded=null,audioSnapshot=null,panel=null;
- const playbackContext=v=>({hidden:document.hidden,pip:false,visual:!document.hidden,context:'test'}),idleSearchCoordinator={sample:()=>{}},idleSearchOwner=null,routedIdleOwner=null,playbackNudgeTracker={sweep:()=>{}},playbackHealth={sample:()=>{}},AUTO_RECOVERY=true,ALLOW_INDEPENDENT_BACKUP=true,routeRenderWatchdog={sample:()=>{},wantsPlayback:()=>true,hasConfirmed:()=>true},routeState={current:null},playbackState=new Map([['test',{kind:'clean'}]]),document={hidden:false};
- const performance={now:()=>now},performanceTotals={monitorTicks:0,monitorFastTicks:0,monitorSteadyTicks:0};
+ let logProgressAt=0,logTime=null,logPresented=null,releaseAt=0,releaseCheck=null;
+ const gapEvidence=[],cooldownQueue={pending:()=>false,cancel:reason=>gapEvidence.push(reason)},bufferedStallTracker={rebase:()=>gapEvidence.push('buffered')},backgroundGate={rebase:()=>gapEvidence.push('background'),sample(){},blocked:()=>false},diagnosticPauseGate={rebase:()=>gapEvidence.push('pause')},debug=(...args)=>gapEvidence.push(args);
+ const playbackContext=v=>({hidden:document.hidden,pip:false,visual:!document.hidden,context:'test'}),idleSearchCoordinator={sample:()=>{},stop:()=>gapEvidence.push('idle')},idleSearchOwner=null,routedIdleOwner=null,playbackNudgeTracker={sweep:()=>{}},playbackHealth={sample:()=>{},rebase:()=>gapEvidence.push('health')},AUTO_RECOVERY=true,ALLOW_INDEPENDENT_BACKUP=true,routeRenderWatchdog={sample:()=>{},rebase:()=>gapEvidence.push('render'),wantsPlayback:()=>true,hasConfirmed:()=>true},routeState={current:null},playbackState=new Map([['test',{kind:'clean'}]]),document={hidden:false};
+ const performance={now:()=>now},performanceTotals={monitorTicks:0,monitorFastTicks:0,monitorSteadyTicks:0,monitorEventTicks:0,monitorObservationGaps:0,monitorUnobservedMs:0};
  const v={currentTime:0,readyState:4,paused:false,ended:false,seeking:false,frames:0,ahead:4};
  const currentChannel=()=>channel,mainVideo=()=>v,readVideoQuality=v=>({totalVideoFrames:v.frames});
  const bufferTracker=makeBuffer(()=>{}),bufferingEligible=()=>true,bufferedAhead=v=>v.ahead,renderStarvation=()=>false;
@@ -172,6 +175,23 @@ const makeBuffer=vm.runInNewContext(bufferSource+'\ncreateBufferTracker');
  routeState.current={nativePinned:true,playing:true,id:8,channel};routeSince=Date.now()-20000;
  for(let i=0;i<60;i++)step(false);
  assert.equal(stalls,1,'viewer pause must not add a buffering stall');assert.equal(ends,0,'viewer pause must not trigger route transport timeout');
+ // Renew active playback; two old transport observations are deliberately
+ // separated from the next callback by a synthetic browser suspension.
+ v.paused=false;document.hidden=true;step(true);
+ routeSince=Date.now()-20000;step(false);step(false);
+ const beforeTotal=total,observedAt=now;
+ now+=60000;monitorTick(250,'timer',{reason:'Delayed monitor callback',elapsed:60000,observedAt});
+ assert.equal(ends,0,'delayed callback cannot trigger stale transport recovery');
+ assert.equal(stalls,1,'gap cannot create a synthetic stall');
+ assert.equal(total,beforeTotal);
+ assert.equal(performanceTotals.monitorObservationGaps,1);
+ assert.equal(performanceTotals.monitorUnobservedMs,60000);
+ assert(gapEvidence.includes('health')&&gapEvidence.includes('background')&&gapEvidence.includes('idle'));
+ assert.equal(logProgressAt,now);
+ // Once there is new evidence of a real stall and unchanged transport,
+ // the same recovery remains eligible after its existing grace period.
+ for(let i=0;i<10;i++)step(false);
+ assert(ends>0,'fresh unchanged transport observations still authorize recovery');
  })()`,{assert,makeBuffer,Date});
  console.log('PASS: integrated monitoring counts hidden buffering-induced pauses as stalls, confirms clock/refill recovery and leaves deliberate paused playback alone');
 }

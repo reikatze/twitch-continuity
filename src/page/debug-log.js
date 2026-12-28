@@ -102,7 +102,7 @@ function createDebugLog(clock = () => Date.now(), limit = 4000, priorityLimit = 
     }
     return true;
   }
-  const important = name => /^(?:session-start|worker-created|audio-restore-|route-(?!playing$)|background-recovery-|diagnostic-recording-|player-reset-|quiet-fallback-|quiet-tail-|shield-release-check|quality-capability-probe|quality-playlist-routed|quality-recovered|quality-rollback|native-quality-rendered|search-finished|continuity-preparation|standby-check|catalog-fallback-check|request-rejection|user-marked-issue|no-playback-progress|playback-progress-resumed|media-error|buffer-underflow-|buffered-stall-|recovery-|render-starvation-|stagnation-switch-|visibility|picture-in-picture-change|idle-search-|page-frozen|page-resumed|pagehide|log-export-request)/.test(name);
+  const important = name => /^(?:session-start|worker-created|audio-restore-|route-(?!playing$)|background-recovery-|diagnostic-recording-|player-reset-|quiet-fallback-|quiet-tail-|shield-release-check|quality-capability-probe|quality-playlist-routed|quality-recovered|quality-rollback|native-quality-rendered|search-finished|continuity-preparation|standby-check|catalog-fallback-check|request-rejection|user-marked-issue|no-playback-progress|playback-progress-resumed|media-error|buffer-underflow-|buffered-stall-|recovery-|render-starvation-|stagnation-switch-|visibility|picture-in-picture-change|idle-search-|monitor-observation-gap|page-frozen|page-resumed|pagehide|log-export-request)/.test(name);
   const page = 1;
   const recent = new Map(), aliases = new Map();
   function alias(channel) {

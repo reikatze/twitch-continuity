@@ -142,6 +142,14 @@ function createBackgroundRestartGuard(emit, clock = () => performance.now()) {
     recent,
     preserve,
     pass,
+    rebase(now) {
+      previous = null;
+      lastProgress = -Infinity;
+      stable = 0;
+      progressSamples = 0;
+      attemptSamples = 0;
+      if (used && !suspected) attemptAt = now;
+    },
     get used() {
       return hidden && used;
     },
@@ -319,6 +327,10 @@ const backgroundGate = (() => {
     preserve,
     foreground,
     sample,
+    rebase(now) {
+      passStall = null;
+      backgroundRestartGuard.rebase(now);
+    },
     pass: (start, id) => backgroundRestartGuard.pass(start, id),
     snapshot: () => backgroundRestartGuard.snapshot()
   };

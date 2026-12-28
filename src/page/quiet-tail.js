@@ -297,7 +297,7 @@ function protect(v, channel, now, context = null) {
   const tailClear = QUIET_CONTINUITY_EVENTS && !manualBypass && typeof quietTailGate !== 'undefined' && quietTailGate.allow(v, route, channel, now, (context || playbackContext(v)).visual);
   if (tailClear && nativeContinuity && !switching && !manualBypass) {
     if (shielded || audioSnapshot) {
-      debug('shield-release-check', {kind: 'Verified draining clean tail', time: v.currentTime, hidden: document.hidden});
+      debug('shield-release-check', {kind: 'Verified draining clean tail', time: v.currentTime, hidden: actualDocumentHidden()});
       restore(v);
     }
     audioRestoreGate.poll(v, channel);
@@ -370,7 +370,7 @@ function protect(v, channel, now, context = null) {
           frames,
           ready: v.readyState,
           paused: v.paused,
-          hidden: document.hidden
+          hidden: actualDocumentHidden()
         });
         const visual = (context || playbackContext(v)).visual;
         restore(v, false, false, {

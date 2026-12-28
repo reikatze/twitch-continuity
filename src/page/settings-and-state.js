@@ -18,6 +18,7 @@ function createConfigurableOptions(storage) {
     blockEndpoint: true,
     strictSegments: false,
     autoRecovery: true,
+    foregroundEmulation: true,
     adaptiveRequestProtection: true,
     loggingMode: 'adaptive'
   });
@@ -61,6 +62,7 @@ try {
   configStorage = window.localStorage;
 } catch {}
 const configurableOptions = createConfigurableOptions(configStorage);
+foregroundVisibility = createForegroundVisibility(document, window, configurableOptions.active.foregroundEmulation);
 const QUIET_CONTINUITY_EVENTS = configurableOptions.active.quietFallback;
 const STRICT_CONTINUITY_SEGMENTS = configurableOptions.active.strictSegments;
 const BLOCK_CONTINUITY_ENDPOINT = configurableOptions.active.blockEndpoint;

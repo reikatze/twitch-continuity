@@ -128,7 +128,7 @@ const report=cut('const report=(event','const MIN_FALLBACK_HEIGHT=');
   qualityCapabilityProbe:{sample(){},snapshot:empty},mainVideo:()=>null,currentChannel:()=> 'test',playbackContext:empty,
   routeState:{current:null},debug(){},videoSnapshot:empty,loggingMode:'adaptive',configurableOptions:{active:{}},
   performance:{now:zero},quietStats:empty,quietTailGate:{snapshot:empty},shieldMode:()=> 'inactive',shielded:null,
-  backgroundGate:{snapshot:empty},playbackHealth:{snapshot:()=>({fixture:{restartPlayback:{resumed:1},verifiedViewingRecovery:{succeeded:0}}})},
+  foregroundVisibility:{snapshot:()=>({active:true,hidden:true})},backgroundGate:{snapshot:empty},playbackHealth:{snapshot:()=>({fixture:{restartPlayback:{resumed:1},verifiedViewingRecovery:{succeeded:0}}})},
   recoveryVisibilityStats:{},recoveryContextStats:{},playbackNudgeTracker:{snapshot:empty},performanceTotals:{},
   bufferTracker:{snapshot:empty},qualityChecks:0,qualityAttempts:0,qualitySuccesses:0,qualityRollbacks:0,
   standbyChecks:0,standbySwitches:0,continuityTracker:{snapshot:empty},
@@ -143,6 +143,7 @@ const report=cut('const report=(event','const MIN_FALLBACK_HEIGHT=');
  await exportLog();
  assert.equal(downloads,1);assert.equal(scope.logNotice,'');assert.equal(refreshes,1);
  assert.equal(body.playbackHealth.byContext.fixture.restartPlayback.resumed,1);
+ assert.equal(body.foregroundEmulation.hidden,true);
  assert.equal(body.performance.networkCoverage.playback.sizeAvailablePercent,51.94);
  fail=true;await exportLog();assert.equal(downloads,1);assert.equal(scope.logNotice,'Export failed; try again');assert.equal(refreshes,2);
  console.log('PASS: diagnostic download clears success notice, preserves failure notice, exports independent recovery and coverage summaries');

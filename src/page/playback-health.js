@@ -33,6 +33,7 @@ function createRouteRenderWatchdog(emit, act) {
         rendered: false,
         clockOnly: false,
         backgroundConfirmed: false,
+        lastProgressAt: -Infinity,
         reported: false,
         nudgedAt: null,
         reset: false,
@@ -54,11 +55,13 @@ function createRouteRenderWatchdog(emit, act) {
       }
       state.video = v;
       state.baseline = null;
+      state.lastProgressAt = -Infinity;
     }
     if (state.hidden !== hidden || state.pip !== pip) {
       state.hidden = hidden;
       state.pip = pip;
       state.baseline = null;
+      state.lastProgressAt = -Infinity;
     }
     if (state.confirmed && !shield && (manualChannel !== channel || now - manualAt >= 5000)) state.expected = !v.paused || underflow;
     const time = v.currentTime;
@@ -73,6 +76,7 @@ function createRouteRenderWatchdog(emit, act) {
       };
       state.lastClockTime = time;
       state.lastClockAt = now;
+      state.lastProgressAt = -Infinity;
       return;
     }
     const base = state.baseline;
@@ -81,6 +85,7 @@ function createRouteRenderWatchdog(emit, act) {
       base.lastAt = now;
     }
     if (Math.abs(time - state.lastClockTime) >= 0.04 && (!(route.qualitySwitch || route.qualityRestoring) || v.videoHeight === route.nativeHeight)) {
+      if (time > state.lastClockTime && !v.paused && v.readyState >= 2) state.lastProgressAt = now;
       state.lastClockTime = time;
       state.lastClockAt = now;
     }
@@ -162,10 +167,13 @@ function createRouteRenderWatchdog(emit, act) {
       return!!(route && state?.id === route.id && state.confirmed);
     },
     hasRecentClock(route, now) {
-      return!!(route && state?.id === route.id && state.confirmed && now - state.lastClockAt <= 2500);
+      return!!(route && state?.id === route.id && state.confirmed && now - state.lastProgressAt <= 2500);
     },
     rebase() {
-      if (state) state.baseline = null;
+      if (state) {
+        state.baseline = null;
+        state.lastProgressAt = -Infinity;
+      }
     },
     status: () => !state ? '—' : state.hidden && !state.pip && state.backgroundConfirmed ? 'Playback confirmed (background clock)' : state.rendered ? 'Rendered' : state.confirmed ? (state.clockOnly ? 'Playback advancing (frame count unavailable)' : 'Playback advancing (clock evidence)') : state.reported ? 'Verified playlist; awaiting playback' : 'Awaiting playback confirmation'
   };
@@ -294,8 +302,13 @@ function createPlaybackHealthTracker() {
   function clearStall() {
     stall = null;
   }
-  function rebase(now, mode) {
+  function rebase(now, mode, unobserved = false) {
     if (last && now >= last.now) {
+      if (unobserved && restart) {
+        restart.now += Math.max(0, now - Math.max(last.now, restart.now));
+        restart.progressMs = 0;
+        restart.playbackProgressMs = 0;
+      }
       const b = bucket(last.mode);
       if (b) {
         b.timeMs += now - last.now;

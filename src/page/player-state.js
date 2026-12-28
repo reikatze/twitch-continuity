@@ -36,7 +36,7 @@ function beginMonitorVideoSample() { monitorVideoSample = {}; }
 function endMonitorVideoSample() { monitorVideoSample = null; }
 
 function playbackContext(v, doc = document) {
-  const hidden = !!doc.hidden, pip = !!v && (doc.pictureInPictureElement === v || v.webkitPresentationMode === 'picture-in-picture');
+  const hidden = actualDocumentHidden(doc), pip = !!v && (doc.pictureInPictureElement === v || v.webkitPresentationMode === 'picture-in-picture');
   return{hidden, pip, visual: !hidden || pip, context: (hidden ? 'background' : 'foreground') + (pip ? '-pip' : '-no-pip')};
 }
 

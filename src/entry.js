@@ -8,6 +8,83 @@ const exceptionKey = 'twitch-continuity-channel-exceptions-v1';
 const reservedChannelPaths = new Set(['directory','downloads','settings','subscriptions','inventory','drops','wallet','videos','search','following','creatorcamp','products','turbo','prime','store','jobs','login','signup','activate','friends','messages','moderator','dashboard','collections','clips','team','p','popout','embed','squad','u','security','communities','broadcast']);
 let exceptionStorage = null;
 try { exceptionStorage = window.localStorage; } catch {}
+
+let foregroundVisibility = null;
+
+// Keep browser visibility evidence private to this document. Changing the
+// public getters does not change browser scheduling, focus or lifecycle.
+function createForegroundVisibility(doc, view, requested) {
+  const descriptor = name => {
+    for (let target = doc; target; target = Object.getPrototypeOf(target)) {
+      const d = Object.getOwnPropertyDescriptor(target, name);
+      if (d) return d;
+    }
+    return null;
+  };
+  const originalHidden = descriptor('hidden')?.get;
+  const hidden = () => originalHidden ? !!Reflect.apply(originalHidden, doc, []) : !!doc.hidden;
+  const listeners = new Set();
+  let active = false, reason = requested ? 'Unsupported document' : 'Disabled';
+  const onVisibility = event => {
+    if (event.target !== doc) return;
+    if (active) event.stopImmediatePropagation();
+    if (event.isTrusted === false) return;
+    for (const listener of [...listeners]) {
+      try { listener(event); } catch (error) { if (typeof view.reportError === 'function') view.reportError(error); }
+    }
+  };
+  const onVendorVisibility = event => {
+    if (active && event.target === doc) event.stopImmediatePropagation();
+  };
+  const originals = new Map();
+  const restore = () => {
+    for (const [name, original] of originals) {
+      if (original) Object.defineProperty(doc, name, original);
+      else delete doc[name];
+    }
+  };
+  const subscribe = listener => {
+    if (!active) {
+      doc.addEventListener('visibilitychange', listener);
+      return () => doc.removeEventListener('visibilitychange', listener);
+    }
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  };
+  try {
+    const host = view.location.hostname;
+    if (requested && view.location.protocol === 'https:' && (host === 'www.twitch.tv' || host === 'player.twitch.tv') && view.top === view) {
+      const properties = [['hidden', false], ['visibilityState', 'visible']];
+      for (const pair of [['webkitHidden', false], ['webkitVisibilityState', 'visible']]) if (descriptor(pair[0])) properties.push(pair);
+      // Require the genuine getters and writable instance descriptors before
+      // changing anything. Do not modify shared browser prototypes.
+      if (properties.some(([name]) => typeof descriptor(name)?.get !== 'function' || Object.getOwnPropertyDescriptor(doc, name)?.configurable === false)) throw Error('Native visibility getters unavailable');
+      for (const [name, value] of properties) {
+        originals.set(name, Object.getOwnPropertyDescriptor(doc, name));
+        Object.defineProperty(doc, name, {configurable: true, enumerable: descriptor(name).enumerable, get: () => value});
+      }
+      view.addEventListener('visibilitychange', onVisibility, true);
+      if (properties.length > 2) view.addEventListener('webkitvisibilitychange', onVendorVisibility, true);
+      active = true;
+      reason = 'Emulated foreground visibility';
+    }
+  } catch {
+    active = false;
+    try { restore(); } catch {}
+    try { view.removeEventListener('visibilitychange', onVisibility, true); view.removeEventListener('webkitvisibilitychange', onVendorVisibility, true); } catch {}
+    reason = 'Native visibility retained';
+  }
+  return {hidden, subscribe, snapshot: () => ({requested: !!requested, active, reason, hidden: hidden()})};
+}
+function actualDocumentHidden(doc = document) {
+  return doc === document && foregroundVisibility ? foregroundVisibility.hidden() : !!doc.hidden;
+}
+function onActualVisibilityChange(listener) {
+  if (foregroundVisibility) return foregroundVisibility.subscribe(listener);
+  document.addEventListener('visibilitychange', listener);
+  return () => document.removeEventListener('visibilitychange', listener);
+}
+
 // The update check reads only the public distribution header. No playback data
 // is sent, and no downloaded JavaScript is evaluated or installed.
 const updateDownloadUrl = 'https://raw.githubusercontent.com/reikatze/twitch-continuity/refs/heads/main/twitch-continuity.user.js';
@@ -141,21 +218,21 @@ function startUpdateIndicator(link, layoutChanged) {
   function schedule() {
     if (timer !== null) clearTimeout(timer);
     timer = null;
-    if (stopped || pending || document.hidden) return;
+    if (stopped || pending || actualDocumentHidden()) return;
     const delay = releaseUpdateChecker.nextDelay();
     if (delay !== null) timer = setTimeout(run, Math.max(0, delay));
   }
   async function run() {
     timer = null;
     render();
-    if (stopped || pending || document.hidden) return;
+    if (stopped || pending || actualDocumentHidden()) return;
     pending = true;
     try { await releaseUpdateChecker.check(); } finally {
       pending = false;
       render();
       // If storage/locking did not permit a reservation, avoid a tight retry loop.
       if (releaseUpdateChecker.nextDelay() !== 0) schedule();
-      else if (!stopped && !document.hidden) timer = setTimeout(run, updateInterval);
+      else if (!stopped && !actualDocumentHidden()) timer = setTimeout(run, updateInterval);
     }
   }
   function refresh() {
@@ -165,13 +242,13 @@ function startUpdateIndicator(link, layoutChanged) {
   const changed = e => {
     if (e.key === updateStorageKey || e.key === null) refresh();
   };
-  document.addEventListener('visibilitychange', refresh);
+  const unsubscribeVisibility = onActualVisibilityChange(refresh);
   window.addEventListener('pageshow', refresh);
   window.addEventListener('storage', changed);
   detachUpdateIndicator = () => {
     stopped = true;
     if (timer !== null) clearTimeout(timer);
-    document.removeEventListener('visibilitychange', refresh);
+    unsubscribeVisibility();
     window.removeEventListener('pageshow', refresh);
     window.removeEventListener('storage', changed);
   };

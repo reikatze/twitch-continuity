@@ -187,7 +187,7 @@ function handleRouteEvent(event) {
       return;
     }
     performanceTotals.stagnationSwitches++;
-    recordRecoveryVisibility('stagnationSwitches', document.hidden, playbackContext(v).pip);
+    recordRecoveryVisibility('stagnationSwitches', actualDocumentHidden(), playbackContext(v).pip);
     routeState.current = createRouteTransition(route, next, {
       staleRecoveryId: routeId + 1,
       stagnant: false,
@@ -207,7 +207,7 @@ function handleRouteEvent(event) {
         id: routeState.current.id,
         qualityHeight: next.nativeHeight,
         currentHeight: route.nativeHeight,
-        hidden: document.hidden
+        hidden: actualDocumentHidden()
       });
       reset();
       debug('player-reset-returned', {kind: 'stagnation'});

@@ -177,7 +177,7 @@ const report = (event, origin = 'page', at) => {
       publishRoute();
     }
     if (typeof signalMonitor === 'function') signalMonitor(old?.kind !== event.playback);
-    if (event.playback === 'native-continuity') trackContinuity('continuity-event', {\u0070\u0072\u0065Roll, hidden: document.hidden}, channel); else if (event.playback === 'clean') trackContinuity('native-clean', {nativeHeight: event.nativeHeight}, channel);
+    if (event.playback === 'native-continuity') trackContinuity('continuity-event', {\u0070\u0072\u0065Roll, hidden: actualDocumentHidden()}, channel); else if (event.playback === 'clean') trackContinuity('native-clean', {nativeHeight: event.nativeHeight}, channel);
     if (event.playback === 'native-continuity' && channel === currentChannel()) protect(mainVideo(), channel, performance.now());
   }
 };

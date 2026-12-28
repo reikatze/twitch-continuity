@@ -21,7 +21,7 @@ function prunePageState(channel, now) {
   for (const[origin, ref]of workerOrigins) if (!ref.deref()) workerOrigins.delete(origin);
 }
 
-function createMonitorScheduler(tick, clock = () => performance.now(), schedule = setTimeout, cancel = clearTimeout, enqueue = fn => Promise.resolve().then(fn)) {
+function createMonitorScheduler(tick, clock = () => performance.now(), schedule = setTimeout, cancel = clearTimeout, enqueue = fn => Promise.resolve().then(fn), wallClock = Date.now) {
   let timer = null,
     due = Infinity,
     delay = 250,
@@ -29,29 +29,52 @@ function createMonitorScheduler(tick, clock = () => performance.now(), schedule 
     woken = false,
     lastRun = -Infinity,
     queued = false,
-    criticalQueued = false;
+    criticalQueued = false,
+    suspended = false,
+    lastWall = null,
+    armedAt = null,
+    armedWall = null,
+    resumeReason = null;
   function arm(ms) {
     if (timer !== null) cancel(timer);
     delay = ms;
-    due = clock() + ms;
-    timer = schedule(() => run('timer'), ms);
+    armedAt = clock();
+    armedWall = wallClock();
+    due = armedAt + ms;
+    const handle = schedule(() => { if (timer === handle) run('timer'); }, ms);
+    timer = handle;
+  }
+  function observation(now, wall) {
+    const observedAt = Number.isFinite(lastRun) ? lastRun : armedAt ?? now;
+    const elapsed = Math.max(0, now - observedAt, wall - (lastWall ?? armedWall ?? wall));
+    return {observedAt, elapsed};
   }
   function run(source) {
+    if (suspended) return;
+    const now = clock(), wall = wallClock(), {observedAt, elapsed} = observation(now, wall);
+    const discontinuity = (resumeReason || elapsed > 3000) ? {
+      reason: resumeReason || 'Delayed monitor callback',
+      elapsed,
+      observedAt
+    } : null;
+    resumeReason = null;
     if (timer !== null) cancel(timer);
     timer = null;
     due = Infinity;
     running = true;
     woken = false;
-    lastRun = clock();
+    lastRun = now;
+    lastWall = wall;
     let next = 250;
     try {
-      next = tick(delay, source) === 500 ? 500 : 250;
+      next = tick(delay, source, discontinuity) === 500 ? 500 : 250;
     } finally {
       running = false;
-      arm(woken ? 250 : next);
+      if (!suspended) arm(woken || discontinuity ? 250 : next);
     }
   }
   function wake() {
+    if (suspended) return;
     if (running) {
       woken = true;
       return;
@@ -59,6 +82,7 @@ function createMonitorScheduler(tick, clock = () => performance.now(), schedule 
     if (timer === null || due - clock() > 250) arm(250);
   }
   function signal(critical = false) {
+    if (suspended) return;
     if (running) {
       if (critical) woken = true;
       return;
@@ -71,6 +95,7 @@ function createMonitorScheduler(tick, clock = () => performance.now(), schedule 
       queued = false;
       const urgent = criticalQueued;
       criticalQueued = false;
+      if (suspended) return;
       if (running) {
         if (urgent) woken = true;
         return;
@@ -83,8 +108,27 @@ function createMonitorScheduler(tick, clock = () => performance.now(), schedule 
     });
   }
   return{start: () => {
-    if (timer === null && !running) arm(250);
-  }, wake, signal};
+    if (timer === null && !running && !suspended) arm(250);
+  }, wake, signal,
+    requiresRebase() {
+      return suspended || !!resumeReason || observation(clock(), wallClock()).elapsed > 3000;
+    },
+    suspend() {
+      if (suspended) return false;
+      suspended = true;
+      if (timer !== null) cancel(timer);
+      timer = null;
+      due = Infinity;
+      return true;
+    },
+    resume(reason = 'Page lifecycle resumed') {
+      suspended = false;
+      resumeReason = reason;
+      // Media events and lifecycle transitions share the single scheduler.
+      signal(true);
+      if (timer === null && !running) arm(250);
+    }
+  };
 }
 
 function createStableMonitorPolicy() {
@@ -143,7 +187,37 @@ function signalMonitor(critical = false) {
   monitorScheduler.signal(critical);
 }
 
-function monitorTick(cadence, source = 'timer') {
+function rebaseMonitorObservations(now, v, channel, context, gap) {
+  const observedAt = Math.min(now, Number.isFinite(gap.observedAt) ? gap.observedAt : now);
+  playbackHealth.rebase(now, context.context, true);
+  routeRenderWatchdog.rebase();
+  transportTimedOut.rebase();
+  bufferedStallTracker.rebase(observedAt);
+  bufferTracker.finish(observedAt, 'Playback observation gap');
+  renderStarvation(v, channel, now, false);
+  backgroundGate.rebase(now);
+  idleSearchCoordinator.stop('Playback observation gap');
+  cooldownQueue.cancel('Playback observation gap');
+  diagnosticPauseGate.rebase();
+  if (start) total += Math.max(0, observedAt - start);
+  start = 0;
+  sameSince = now;
+  stallSampleCount = 0;
+  logProgressAt = now;
+  logNoProgress = false;
+  logTime = null;
+  logPresented = null;
+  releaseAt = 0;
+  releaseCheck = null;
+  if (returningChannel) routeSince = Date.now();
+  if (routeState.current?.foregroundRecoveryAt) routeState.current.foregroundRecoveryAt = now + 3500;
+  stableMonitorDelay(false, '', null, now);
+  performanceTotals.monitorObservationGaps++;
+  performanceTotals.monitorUnobservedMs += Math.round(Math.max(0, gap.elapsed || 0));
+  debug('monitor-observation-gap', {reason: gap.reason, elapsed: Math.round(gap.elapsed || 0), ...context});
+}
+
+function monitorTick(cadence, source = 'timer', gap = null) {
   const started = performance.now();
   let monitorMeasured = false;
   if (typeof beginMonitorVideoSample === 'function') beginMonitorVideoSample();
@@ -154,7 +228,7 @@ function monitorTick(cadence, source = 'timer') {
     const channel = currentChannel(), now = performance.now(), v = mainVideo(false, channel);
     prunePageState(channel, Date.now());
     if (quietChannel && quietChannel !== channel) trackContinuity('channel-change', {}, channel);
-    if (typeof cooldownQueue !== 'undefined' && cooldownQueue.pending()) cooldownQueue.check();
+    if (!gap && typeof cooldownQueue !== 'undefined' && cooldownQueue.pending()) cooldownQueue.check();
     if (routeState.current && routeState.current.channel !== channel) {
       routeState.recoverySearch = null;
       routeState.current = null;
@@ -167,21 +241,22 @@ function monitorTick(cadence, source = 'timer') {
       routeState.recoverySearch = null;
       publishRoute();
     }
+    const context = playbackContext(v);
+    if (gap) rebaseMonitorObservations(now, v, channel, context, gap);
     const diagnosticSampleRouteId = routeState.current?.id ?? null;
     if (typeof sampleDiagnosticPause === 'function') sampleDiagnosticPause(v, channel, now);
-    if (!routeState.current?.backgroundHeld && !routeState.current?.foregroundRecoveryAt && transportTimedOut(routeState.current, v, now, routeSince, Date.now(), bufferTracker.active(v, channel))) endRoute('Backup media timed out; returning to native', false);
-    if (returningChannel && Date.now() - routeSince > 20000) {
+    if (!gap && !routeState.current?.backgroundHeld && !routeState.current?.foregroundRecoveryAt && transportTimedOut(routeState.current, v, now, routeSince, Date.now(), bufferTracker.active(v, channel))) endRoute('Backup media timed out; returning to native', false);
+    if (!gap && returningChannel && Date.now() - routeSince > 20000) {
       routePhase = 'Return not verified; reload channel if needed';
       returningChannel = '';
     }
-    const context = playbackContext(v);
     protect(v, channel, now, context);
     const quality = readVideoQuality(v),
       frames = quality?.totalVideoFrames ?? null,
       displayed = Number.isFinite(frames) ? frames - (quality.droppedVideoFrames || 0) : null,
       mediaTime = v?.currentTime || 0;
     const sameVideo = v === previous;
-    if (v !== previous) {
+    if (v !== previous || gap) {
       if (start) total += now - start;
       previous = v;
       lastTime = mediaTime;
@@ -193,7 +268,7 @@ function monitorTick(cadence, source = 'timer') {
     const noTime = Math.abs(mediaTime - lastTime) < 0.02;
     const noFrames = frames !== null && lastFrames !== null && frames === lastFrames;
     const trackingBuffer = bufferTracker.active(v, channel);
-    const progressed = !noTime && (!context.visual || !noFrames);
+    const progressed = !gap && !noTime && (!context.visual || !noFrames);
     const underflow = bufferTracker.sample(v, channel, now, trackingBuffer && bufferingEligible(v, channel), progressed, trackingBuffer ? bufferedAhead(v) : 0);
     const active = v && (!v.paused || underflow) && !v.ended && !v.seeking;
     if (active && noTime) {
@@ -241,7 +316,7 @@ function monitorTick(cadence, source = 'timer') {
       routeId: routed?.id ?? null,
       now: wall,
       keep,
-      eligible: keep && noTime && wall - lastIdleActivity >= 8000 && !cooldownQueue.pending(),
+      eligible: !gap && keep && noTime && wall - lastIdleActivity >= 8000 && !cooldownQueue.pending(),
       context
     });
     playbackNudgeTracker.sweep(context);
@@ -258,7 +333,7 @@ function monitorTick(cadence, source = 'timer') {
     } catch {}
     const route = routeState.current;
     const stableRoute = !route || route.channel === channel && route.playing && !route.recovering && !route.stagnant && !route.qualitySwitch && !route.qualityRestoring && !route.staleSwitch && !route.backgroundHeld && !route.backgroundPass && !route.foregroundRecoveryAt;
-    const healthyPlayback = !!(sameVideo && active && !v.paused && !underflow && !renderStarved && channel && v.readyState >= 3 && progressed && !start && !shielded && !audioSnapshot && !returningChannel && stableRoute);
+    const healthyPlayback = !!(!gap && sameVideo && active && !v.paused && !underflow && !renderStarved && channel && v.readyState >= 3 && progressed && !start && !shielded && !audioSnapshot && !returningChannel && stableRoute);
     const healthyBase = healthyPlayback && (!route || route.nativePinned) && playbackState.get(channel)?.kind === 'clean';
     const healthyBackup = healthyPlayback && !!route && !route.nativePinned && route.playbackConfirmed && playbackState.get(channel)?.kind === 'backup';
     const diagnosticsSafe = !route || route.playbackConfirmed && !route.backgroundHeld && !route.backgroundPass && !route.foregroundRecoveryAt;
@@ -273,7 +348,7 @@ function monitorTick(cadence, source = 'timer') {
     }
     measurePageCategory('monitorWorkUs', started);
     monitorMeasured = true;
-    if (panel && !document.hidden) maybeRenderOverlay(v, channel, now, context, !!(shielded || returningChannel || underflow || renderStarved || start || v?.seeking || v && !v.paused && v.readyState < 3 || route && (route.recovering || route.stagnant || route.qualitySwitch || route.qualityRestoring || !route.playing)));
+    if (panel && !context.hidden) maybeRenderOverlay(v, channel, now, context, !!(shielded || returningChannel || underflow || renderStarved || start || v?.seeking || v && !v.paused && v.readyState < 3 || route && (route.recovering || route.stagnant || route.qualitySwitch || route.qualityRestoring || !route.playing)));
     return delay;
   } finally {
     if (typeof endMonitorVideoSample === 'function') endMonitorVideoSample();

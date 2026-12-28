@@ -33,6 +33,7 @@ async function exportDebugLog() {
         playbackConfirmedHeight: routeState.current?.renderedRenditionHeight || null,
         forceSingle: !!routeState.current?.forceSingle
       },
+      foregroundEmulation: foregroundVisibility.snapshot(),
       backgroundRecovery: backgroundGate.snapshot(),
       playbackHealth: {
         byContext: playbackHealth.snapshot(),

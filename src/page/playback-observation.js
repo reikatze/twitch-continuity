@@ -230,7 +230,7 @@ for (const name of['enterpictureinpicture', 'leavepictureinpicture', 'webkitpres
     if (typeof backgroundGate !== 'undefined') backgroundGate.broadcast(true);
   } catch {}
 }, true);
-document.addEventListener('visibilitychange', () => {
+onActualVisibilityChange(() => {
   videoCacheUntil = -Infinity;
   overlayRefreshPolicy.reset();
   routeRenderWatchdog.rebase();
@@ -240,11 +240,12 @@ document.addEventListener('visibilitychange', () => {
   try {
     if (typeof backgroundGate !== 'undefined') backgroundGate.foreground();
   } catch {}
-  if (!document.hidden) refreshOverlayNow();
+  if (!actualDocumentHidden()) refreshOverlayNow();
 });
-document.addEventListener('freeze', () => {
+function suspendPlaybackMonitoring() {
   const now = performance.now();
-  playbackHealth.rebase(now, playbackContext(mainVideo()).context);
+  if (!monitorScheduler.suspend()) return;
+  playbackHealth.rebase(now, playbackContext(mainVideo()).context, true);
   routeRenderWatchdog.rebase();
   transportTimedOut.rebase();
   idleSearchCoordinator.stop('Browser lifecycle freeze');
@@ -256,19 +257,18 @@ document.addEventListener('freeze', () => {
   }
   sameSince = now;
   stallSampleCount = 0;
-  debug('page-frozen', {hidden: document.hidden});
+  debug('page-frozen', {hidden: actualDocumentHidden()});
+}
+function resumePlaybackMonitoring(reason = 'Page lifecycle resumed') {
+  videoCacheUntil = -Infinity;
+  monitorScheduler.resume(reason);
+  debug('page-resumed', {hidden: actualDocumentHidden()});
+}
+document.addEventListener('freeze', suspendPlaybackMonitoring);
+document.addEventListener('resume', () => resumePlaybackMonitoring());
+window.addEventListener('pagehide', e => {
+  if (e.persisted) suspendPlaybackMonitoring();
 });
-document.addEventListener('resume', () => {
-  const now = performance.now();
-  playbackHealth.rebase(now, playbackContext(mainVideo()).context);
-  routeRenderWatchdog.rebase();
-  transportTimedOut.rebase();
-  bufferedStallTracker.rebase(now);
-  logProgressAt = now;
-  sameSince = now;
-  stallSampleCount = 0;
-  start = 0;
-  signalMonitor(true);
-  debug('page-resumed', {hidden: document.hidden});
+window.addEventListener('pageshow', e => {
+  if (e.persisted) resumePlaybackMonitoring('Page restored from history');
 });
-

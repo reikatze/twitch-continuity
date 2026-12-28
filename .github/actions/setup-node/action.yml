@@ -1,11 +1,40 @@
 name: Setup continuity Node.js
-description: Configure the shared Node.js version for dependency-free validation.
+description: Configure the pinned Node.js version and reuse its installation across workflow runs.
 
 runs:
   using: composite
   steps:
-    - name: Set up Node.js 24
+    - name: Identify exact Node.js installation
+      id: identity
+      shell: bash
+      run: bash .github/scripts/node-tool-cache.sh identity
+    - name: Restore Node.js installation
+      id: node-cache
+      if: steps.identity.outputs.present != 'true'
+      uses: actions/cache/restore@v5
+      with:
+        path: |
+          ${{ steps.identity.outputs.directory }}
+          ${{ steps.identity.outputs.marker }}
+        key: ${{ steps.identity.outputs.key }}
+    - name: Check restored tool cache
+      shell: bash
+      run: bash .github/scripts/node-tool-cache.sh repair
+    - name: Set up pinned Node.js
       uses: actions/setup-node@v6
       with:
-        node-version: '24'
+        node-version: ${{ steps.identity.outputs.version }}
+        architecture: ${{ steps.identity.outputs.architecture }}
+        check-latest: false
         package-manager-cache: false
+    - name: Verify pinned Node.js
+      shell: bash
+      run: bash .github/scripts/node-tool-cache.sh verify
+    - name: Save Node.js installation (main only)
+      if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && github.event_name != 'pull_request_target' && steps.identity.outputs.present != 'true' && steps.node-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v5
+      with:
+        path: |
+          ${{ steps.identity.outputs.directory }}
+          ${{ steps.identity.outputs.marker }}
+        key: ${{ steps.identity.outputs.key }}

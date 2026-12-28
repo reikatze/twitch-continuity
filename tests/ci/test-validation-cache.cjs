@@ -14,10 +14,10 @@ function fixture(t) {
     fs.mkdirSync(path.dirname(target), { recursive: true });
     fs.writeFileSync(target, text);
   };
-  for (const name of ['src/manifest.json','src/entry.js','tools/build-userscript.cjs',
+  for (const name of ['src/manifest.json','src/entry.js','tools/build-userscript.cjs','.node-version',
     'tests/ci/checks.cjs','tests/ci/parse.cjs','tests/ci/test-existing.cjs',
     '.github/actions/setup-node/action.yml','.github/actions/validate-source/action.yml',
-    '.github/scripts/validation-cache.cjs','.github/scripts/validation-scope.sh','.github/workflows/ci.yml']) put(name, name);
+    '.github/scripts/validation-cache.cjs','.github/scripts/node-tool-cache.sh','.github/scripts/validation-scope.sh','.github/workflows/ci.yml']) put(name, name);
   return { dir, put };
 }
 test('validation identities ignore publication and documentation bytes but track source, tools and Node', t => {
@@ -35,6 +35,18 @@ test('validation identities ignore publication and documentation bytes but track
   assert.notEqual(source.tests, original.tests);
   put('tools/build-userscript.cjs', 'new compiler');
   assert.notEqual(keys(dir, 'node-one').build, source.build);
+});
+test('pinned Node version and installation tooling invalidate both validation identities', t => {
+  const { dir, put } = fixture(t);
+  const original = keys(dir, 'node');
+  put('.node-version', '24.25.0');
+  const pin = keys(dir, 'node');
+  assert.notEqual(pin.build, original.build);
+  assert.notEqual(pin.tests, original.tests);
+  put('.github/scripts/node-tool-cache.sh', 'changed installation helper');
+  const helper = keys(dir, 'node');
+  assert.notEqual(helper.build, pin.build);
+  assert.notEqual(helper.tests, pin.tests);
 });
 test('test and workflow changes invalidate regression results without discarding the build', t => {
   const { dir, put } = fixture(t);

@@ -332,7 +332,7 @@ The performance section and diagnostic export include early preparation starts, 
 
 The readable development source lives in [`src/`](./src/), with the version and source assembly order defined in [`src/manifest.json`](./src/manifest.json). The published [`twitch-continuity.user.js`](./twitch-continuity.user.js) is generated and minified by the build, while the original source formatting and comments remain intact.
 
-Use Node.js 24. The userscript build does not require npm dependencies:
+Use the Node.js 24 version pinned in [`.node-version`](./.node-version). The userscript build does not require npm dependencies:
 
 ```sh
 node tools/build-userscript.cjs
@@ -356,7 +356,9 @@ Focused component tests load named declarations or selected runtime source files
 | **Release validation** | Reuses verified source and successful regressions when available, requires the exact tagged or selected userscript to match that source, and always verifies the archive and checksum. |
 | **Check playback compatibility** | Manually checks endpoint and playlist shapes for a supplied live public channel; it never publishes or changes repository files. Its results do not establish verified playback. |
 
-The build and regression caches are separate and identified by exact input fingerprints, including file paths and contents, Node.js version, platform, compiler and validation tooling. Changes to tests or their fixtures invalidate the regression result without requiring a new production build unless build-validation inputs have also changed. Only successful validations on the main branch save reusable results. Missing or corrupt cache records fall back to fresh validation. The manual workflows provide a **Run fresh validation without using cached results** option.
+The shared Node.js setup action first checks for the exact pinned installation on the runner, then restores its installation and completion marker from an independent GitHub Actions cache keyed by operating system, architecture and version. On a miss or incomplete installation, setup-node installs a fresh copy. Only main-branch runs save the installation; pull requests may restore it. The first run for a new version may download Node.js, while subsequent runs can reuse it. Cache entries may expire or be evicted. The pinned Node.js 24 version can be upgraded in `.node-version`; the optional Renovate configuration proposes updates within Node.js 24 when Renovate is enabled for the repository.
+
+The build and regression caches are separate and identified by exact input fingerprints, including file paths and contents, Node.js version, platform, compiler and validation tooling. Changes to tests or their fixtures invalidate the regression result without requiring a new production build unless build-validation inputs have also changed. Only successful validations on the main branch save reusable results. Missing or corrupt cache records fall back to fresh validation. The manual workflows provide a **Run fresh validation without using cached results** option, which bypasses the build and regression caches but still permits reuse of the Node.js installation.
 
 Open the repository's [Actions tab](https://github.com/reikatze/twitch-continuity/actions) to view available workflows and their results. Live compatibility checks remain separate from routine deterministic validation.
 

@@ -41,9 +41,9 @@ function fingerprint(base, paths, identity) {
 
 function keys(base = root, identity = platform()) {
   const build = fingerprint(base, [
-    'src', 'tools', 'tests/ci/checks.cjs', 'tests/ci/parse.cjs',
+    'src', 'tools', '.node-version', 'tests/ci/checks.cjs', 'tests/ci/parse.cjs',
     '.github/actions/setup-node/action.yml', '.github/actions/validate-source/action.yml',
-    '.github/scripts/validation-cache.cjs'
+    '.github/scripts/validation-cache.cjs', '.github/scripts/node-tool-cache.sh'
   ], identity);
   const tests = fingerprint(base, ['tests/ci', '.github/scripts', '.github/actions', '.github/workflows'], identity + ':' + build);
   return { build: schema + '-build-' + build, tests: schema + '-tests-' + tests };

@@ -2,7 +2,7 @@ name: Validate current source
 description: Reuse verified build bytes and successful synthetic regressions by exact input identity.
 inputs:
   force:
-    description: Bypass both caches and run fresh validation.
+    description: Bypass build and regression caches and run fresh validation.
     default: 'false'
   require-published:
     description: Require the checked-in distribution to equal the verified source.

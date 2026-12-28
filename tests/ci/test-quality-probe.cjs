@@ -1,8 +1,8 @@
-const {findAnchor}=require('./source-anchor.cjs');
-const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
-const s=fs.readFileSync('twitch-continuity.user.js','utf8');
-const source=s.slice(findAnchor(s,'function qualityProbeData('),findAnchor(s,'const qualityCapabilityProbe='));
-const {locate,inspect,make,desc}=vm.runInNewContext(source+'\n({locate:locateQualityController,inspect:inspectQualityController,make:createQualityCapabilityProbe,desc:safeQualityDescriptor})');
+const assert=require('node:assert/strict');
+const {loadDeclarations}=require('./component-loader.cjs');
+const {locateQualityController:locate,inspectQualityController:inspect,createQualityCapabilityProbe:make,safeQualityDescriptor:desc}=loadDeclarations('page/quality-controller.js',[
+ 'qualityProbeData','qualityProbeMethod','safeQualityDescriptor','inspectQualityController','locateQualityController','createQualityCapabilityProbe'
+]);
 const v={readyState:4,paused:false,seeking:false,ended:false,videoHeight:360,videoWidth:640},other={...v};
 let calls=0,reads=0,unrelated=0,accessorReads=0;
 const qualityList=[{name:'360p30',width:640,height:360,bitrate:700000,secret:'PRIVATE_SIGNED_URL'},{name:'chunked',width:1920,height:1080,bitrate:6000000,private:'PRIVATE_TOKEN'},'https://example.test/PRIVATE_URL'];

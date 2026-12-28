@@ -345,6 +345,8 @@ The build also supports `--readable` to assemble readable output without replaci
 
 Automated validation uses Node.js synthetic fixtures and static checks only. No npm dependencies, browser installation, or live Twitch session are needed. Browser-specific visual behavior is not covered by these tests.
 
+Focused component tests load named declarations or selected runtime source files directly through `tests/ci/component-loader.cjs`, with explicit synthetic dependencies and isolated execution contexts. Shared clocks and playlist fixtures live in `tests/ci/component-fixtures.cjs`. Prefer these helpers for isolated behavior; retain assembled or compiled-script tests for interactions between components, source assembly and distribution validation.
+
 ### GitHub Actions
 
 | Workflow responsibility | Purpose |

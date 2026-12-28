@@ -1,8 +1,8 @@
 const {findAnchor}=require('./source-anchor.cjs');
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const {loadDeclarations}=require('./component-loader.cjs');
 const code=fs.readFileSync('twitch-continuity.user.js','utf8');
-const guardSource=code.slice(findAnchor(code, 'function createBackgroundRestartGuard('),findAnchor(code, '\nconst backgroundRestartGuard='));
-const create=vm.runInNewContext('('+guardSource+')');
+const {createBackgroundRestartGuard:create}=loadDeclarations('page/background-restart.js',['createBackgroundRestartGuard']);
 const video=()=>({currentTime:0,readyState:4,paused:false,seeking:false,ended:false});
 for(const visual of [true,false]){
  let now=0;const v=video(),events=[],g=create((e,d)=>events.push([e,d]),()=>now);

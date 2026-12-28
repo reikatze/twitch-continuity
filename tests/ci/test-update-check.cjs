@@ -1,16 +1,10 @@
 'use strict';
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const vm = require('node:vm');
-const source = fs.readFileSync(path.resolve(__dirname, '../../src/entry.js'), 'utf8');
-const start = source.indexOf('const updateDownloadUrl = ');
-const end = source.indexOf('let updateLocks = null;', start);
-assert(start >= 0 && end > start);
-const api = vm.runInNewContext(source.slice(start, end) + '\n({updateDownloadUrl, updateStorageKey, updateInterval, updateIsNewer, parseUpdateHeader, readPublishedUpdateVersion, createUpdateChecker})',
-  {AbortController, Uint8Array, TextDecoder, setTimeout, clearTimeout, Date});
-const {updateDownloadUrl, updateStorageKey, updateInterval, updateIsNewer, parseUpdateHeader, readPublishedUpdateVersion, createUpdateChecker} = api;
+const {loadDeclarations} = require('./component-loader.cjs');
+const {updateDownloadUrl, updateStorageKey, updateInterval, updateIsNewer, parseUpdateHeader, readPublishedUpdateVersion, createUpdateChecker} =
+  loadDeclarations('entry.js', ['updateDownloadUrl','updateStorageKey','updateInterval','installedUpdateVersion','updateVersionParts','updateIsNewer','parseUpdateHeader','readPublishedUpdateVersion','createUpdateChecker'],
+    {AbortController, Uint8Array, TextDecoder, setTimeout, clearTimeout, Date});
 const header = version => '// ==UserScript==\n// @name Twitch Continuity\n// @namespace local.twitch.continuity\n// @version ' + version + '\n// ==/UserScript==\n';
 function storage() {
   const values = new Map();

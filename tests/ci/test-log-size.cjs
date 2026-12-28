@@ -1,8 +1,7 @@
 const golden=require('./golden.cjs')('log-size');
-const {findAnchor}=require('./source-anchor.cjs');
-const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
-const code=fs.readFileSync('twitch-continuity.user.js','utf8');
-const create=(src,ctx={})=>vm.runInNewContext('('+src.slice(findAnchor(src, 'function createDebugLog('),findAnchor(src, '\nconst debugLog='))+')',ctx);
+const assert=require('node:assert/strict');
+const {loadDeclarations}=require('./component-loader.cjs');
+const create=(ctx={})=>loadDeclarations('page/debug-log.js',['createDebugLog'],ctx).createDebugLog;
 const base=Buffer.byteLength(JSON.stringify({entries:[]},null,2));
 function expected(snapshot){
  const entries=snapshot.entries;if(!entries.length)return 0;
@@ -12,7 +11,7 @@ function expected(snapshot){
 }
 for(const context of [{},{TextEncoder}]){
  for(const [recent,priority] of [[7,4],[0,4],[7,0],[0,0],[1,1],[4,9]]){
-  let now=0;const latest=create(code,context)(()=>now,recent,priority);
+  let now=0;const latest=create(context)(()=>now,recent,priority);
   for(let i=0;i<250;i++){
    now+=i%7===0?0:500;
    const name=['route-candidate','playlist','session-start','probe-result','quality-recovered','request'][i%6];

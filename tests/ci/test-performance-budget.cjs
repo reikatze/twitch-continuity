@@ -1,15 +1,12 @@
 'use strict';
-const fs=require('node:fs'),assert=require('node:assert/strict'),vm=require('node:vm');
+const fs=require('node:fs'),assert=require('node:assert/strict');
 const {performance}=require('node:perf_hooks');
-const {findAnchor}=require('./source-anchor.cjs');
+const {runtimeFixture}=require('./component-fixtures.cjs');
 const source=fs.readFileSync('twitch-continuity.user.js','utf8');
 // Generous limits for a shared one-core runner. Deterministic counters in the
 // core/optimizations/efficiency/GraphQL tests are the primary regression guards.
 assert(Buffer.byteLength(source)<=500000,'Distribution grew beyond 500 KB; review size budget');
-const body=source.slice(findAnchor(source,'function install('),findAnchor(source,'\nlet status='));
-const exposed=body.slice(0,body.lastIndexOf('\n}'))+'\nreturn {inspect,perfDelta};\n}';
-const install=vm.runInNewContext('('+exposed+')',{URL,Response,AbortController,setTimeout,clearTimeout,Date,Promise});
-const e=install({location:{href:'https://www.twitch.tv/test'},fetch:async()=>{throw Error('Unexpected network');}},()=>{});
+const {api:e}=runtimeFixture(['runtime/performance-diagnostics.js','runtime/network-cache.js','runtime/media-playlists.js'],['inspect','perfDelta']);
 const fixture='#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:1\n'+Array.from({length:12},(_,i)=>'#EXTINF:2,live\nsegment-'+i+'.ts\n').join('');
 const base='https://video.example.test/live/media.m3u8';
 const first=e.inspect(fixture,base);

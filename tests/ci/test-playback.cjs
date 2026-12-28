@@ -1,8 +1,11 @@
 const {findAnchor}=require('./source-anchor.cjs');
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const {loadComponents}=require('./component-loader.cjs');
 const script=fs.readFileSync('twitch-continuity.user.js','utf8');
-const helpers=script.slice(findAnchor(script, 'function createRouteRenderWatchdog('),findAnchor(script, 'const recoveryCounterFields='));
-const {createRouteRenderWatchdog,createBufferedStallTracker,recoveryErrorName}=vm.runInNewContext(helpers+'\n({createRouteRenderWatchdog,createBufferedStallTracker,recoveryErrorName})');
+const {createRouteRenderWatchdog,createBufferedStallTracker,recoveryErrorName}=loadComponents([
+ {file:'page/playback-health.js',names:['createRouteRenderWatchdog','createBufferedStallTracker']},
+ {file:'page/playback-recovery.js',names:['recoveryErrorName']}
+],['createRouteRenderWatchdog','createBufferedStallTracker','recoveryErrorName']);
 function fixture(expected=true){
  const events=[],actions=[],v={currentTime:10,readyState:4,paused:!expected,seeking:false,ended:false};
  const w=createRouteRenderWatchdog((kind,route,data)=>events.push({kind,id:route.id,data}),(kind,route)=>actions.push({kind,id:route.id}));

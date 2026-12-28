@@ -9,25 +9,25 @@ const body = code.slice(code.indexOf('function install('), code.indexOf('\nlet s
 const exposed = body.slice(0, body.lastIndexOf('\n}')) + '\nreturn {prepareChannel,cancelPreparation,roots,inspect,retainMedia,reusePreparedMedia,acceptPeerMedia,peerCandidate,getMaster,perfDelta};\n}';
 const base = 'https://video.ttvnw.net/live/';
 const address = 'https://usher.ttvnw.net/api/channel/hls/test.m3u8';
+const {testClock, mediaPlaylist, masterPlaylist} = require('./component-fixtures.cjs');
 const variant = name => ({url: base + name + '.m3u8', resolution: '1280x720', codecs: 'avc1.640028,mp4a.40.2', fps: '30', bandwidth: 1000000});
-const master = name => '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000000,RESOLUTION=1280x720,CODECS="avc1.640028,mp4a.40.2",FRAME-RATE=30\n' + variant(name).url + '\n';
+const master = name => masterPlaylist(variant(name).url);
 const settle = () => new Promise(resolve => setTimeout(resolve, 20));
 function fixture(enabled = true) {
-  let now = Date.parse('2026-12-21T06:00:00Z'), marked = false;
+  const clock = testClock();
+  let marked = false;
   const requests = [], events = [], peers = [];
-  const state = enabled ? {current: null, preparationEnabled: true, publishPeerMedia: item => peers.push(item), backgroundPolicy: {channel:'test', at:now, routeId:null, hidden:false, pip:false}} : null;
-  class Clock extends Date { static now() { return now; } }
-  const media = (bad = false, extra = '') => '#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:100\n#EXT-X-TWITCH-LIVE-SEQUENCE:150\n#EXT-X-PROGRAM-DATE-TIME:' + new Date(now).toISOString() + '\n' + extra +
-    (bad ? '#EXT-X-DATERANGE:ID="\\x73\\x74\\x69\\x74\\x63\\x68\\x65\\x64-\\x61\\x64"\n'.replace(/\\x([a-f\d]{2})/gi, (_, x) => String.fromCharCode(parseInt(x, 16))) : '') + Array.from({length:6},(_,i) => '#EXTINF:2,live\n' + i + '.ts\n').join('');
+  const state = enabled ? {current: null, preparationEnabled: true, publishPeerMedia: item => peers.push(item), backgroundPolicy: {channel:'test', at:clock.now(), routeId:null, hidden:false, pip:false}} : null;
+  const media = (marked = false, extra = '') => mediaPlaylist({now:clock.now(), marked, extra, segmentStart:0});
   const scope = {location:{href:'https://www.twitch.tv/test'}, MediaSource:{isTypeSupported:()=>true}, fetch: async (input, init) => {
     const u = new URL(input); requests.push({u,init});
     if (u.hostname === 'gql.twitch.tv') return new Response(JSON.stringify({data:{streamPlaybackAccessToken:{value:'PRIVATE_TOKEN',signature:'PRIVATE_SIGNATURE'}}}));
     if (u.hostname === 'usher.ttvnw.net') return new Response(master(u.searchParams.get('player_type') || 'native'));
     return new Response(media(marked));
   }};
-  const install = vm.runInNewContext('('+exposed+')',{URL,Response,AbortController,setTimeout,clearTimeout,Date:Clock,Promise});
+  const install = vm.runInNewContext('('+exposed+')',{URL,Response,AbortController,setTimeout,clearTimeout,Date:clock.Date,Promise});
   const api = install(scope, event=>events.push(event),144,null,false,true,state);
-  return {api,scope,state,events,requests,peers,media,advance:ms=>{now+=ms; if(state)state.backgroundPolicy.at=now;},now:()=>now,mark:()=>{marked=true;}};
+  return {api,scope,state,events,requests,peers,media,advance:ms=>{clock.advance(ms); if(state)state.backgroundPolicy.at=clock.now();},now:clock.now,mark:()=>{marked=true;}};
 }
 test('early acquisition overlaps native master and reuses exactly two pools, with bounded initial media checks', async () => {
   const f=fixture();

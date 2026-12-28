@@ -7,6 +7,7 @@ const vm = require('node:vm');
 const path = require('node:path');
 const {assemble} = require('../../tools/build-userscript.cjs');
 const {checkCompatibility, mediaShape} = require('../../tools/compatibility-check.cjs');
+const {testClock, mediaPlaylist, masterPlaylist} = require('./component-fixtures.cjs');
 const root = path.resolve(__dirname, '../..');
 const code = assemble(root).output;
 const source = code.slice(code.indexOf('function install('), code.indexOf('\nlet status ='));
@@ -15,14 +16,12 @@ const exposed = source.slice(0, source.lastIndexOf('\n}')) +
 const initial = Date.parse('2026-12-21T06:00:00Z');
 
 function setup(isClean = () => false, options = {}) {
-  let now = initial, i = 0, clean = isClean;
-  const requests = [], events = [], state = {current: null, backgroundPolicy: {channel: 'test', routeId: null, at: now, hidden: false, pip: false}};
+  const clock = testClock(initial);
+  let i = 0, clean = isClean;
+  const requests = [], events = [], state = {current: null, backgroundPolicy: {channel: 'test', routeId: null, at: clock.now(), hidden: false, pip: false}};
   const base = 'https://video.ttvnw.net/live/';
-  const master = t => '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000000,RESOLUTION=1280x720,CODECS="avc1.640028,mp4a.40.2",FRAME-RATE=30\n' + base + t + '.m3u8\n';
-  const media = good => '#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:100\n#EXT-X-TWITCH-LIVE-SEQUENCE:150\n#EXT-X-PROGRAM-DATE-TIME:' + new Date(now).toISOString() + '\n' +
-    (good ? '' : '#EXT-X-DATERANGE:ID="\x73\x74\x69\x74\x63\x68\x65\x64-\x61\x64"\n') +
-    Array.from({length: 6}, (_, j) => '#EXTINF:2,live\n' + (100 + j) + '.ts\n').join('');
-  class Clock extends Date { static now() { return now; } }
+  const master = t => masterPlaylist(base + t + '.m3u8');
+  const media = good => mediaPlaylist({now:clock.now(), marked:!good});
   const scope = {
     location: {href: 'https://www.twitch.tv/test'},
     crypto: options.crypto ?? {getRandomValues(bytes) { bytes.fill(++i); return bytes; }},
@@ -37,10 +36,10 @@ function setup(isClean = () => false, options = {}) {
       return new Response(media(clean(u.pathname)));
     }
   };
-  const install = vm.runInNewContext('(' + exposed + ')', {URL, Response, AbortController, setTimeout, clearTimeout, Date: Clock, Promise});
+  const install = vm.runInNewContext('(' + exposed + ')', {URL, Response, AbortController, setTimeout, clearTimeout, Date: clock.Date, Promise});
   const api = install(scope, e => events.push(e), 144, null, false, true, state);
   const native = 'https://usher.ttvnw.net/api/channel/hls/test.m3u8?play_session_id=native-private';
-  return {api, requests, events, state, base, native, setClean: fn => {clean = fn;}, advance: ms => {now += ms; state.backgroundPolicy.at = now;},
+  return {api, requests, events, state, base, native, setClean: fn => {clean = fn;}, advance: ms => {clock.advance(ms); state.backgroundPolicy.at = clock.now();},
     read: () => scope.fetch(base + 'native.m3u8'), register: () => scope.fetch(native)};
 }
 

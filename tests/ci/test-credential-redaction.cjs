@@ -1,7 +1,8 @@
-const assert = require('node:assert/strict'), fs = require('node:fs'), vm = require('node:vm');
+const assert = require('node:assert/strict'), fs = require('node:fs');
 const {findAnchor} = require('./source-anchor.cjs');
+const {loadDeclarations} = require('./component-loader.cjs');
 const source=fs.readFileSync('twitch-continuity.user.js','utf8');
-const create=vm.runInNewContext('('+source.slice(findAnchor(source,'function createDebugLog('),findAnchor(source,'\nconst debugLog ='))+')');
+const {createDebugLog:create}=loadDeclarations('page/debug-log.js',['createDebugLog']);
 const log=create();
 const short='SYNTHETIC_VALUE_0123456789';
 const other='SYNTHETIC_SECOND_12345';

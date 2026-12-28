@@ -2,7 +2,8 @@ const {findAnchor}=require('./source-anchor.cjs');
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const script=fs.readFileSync('twitch-continuity.user.js','utf8');
 const factory=script.slice(findAnchor(script, 'function createDiagnosticPauseGate('),findAnchor(script, '\nconst diagnosticPauseGate='));
-const make=vm.runInNewContext('('+factory+')');
+const {loadDeclarations}=require('./component-loader.cjs');
+const {createDiagnosticPauseGate:make}=loadDeclarations('page/diagnostic-policy.js',['createDiagnosticPauseGate']);
 const video=()=>({currentTime:0,paused:false,readyState:4,seeking:false,ended:false,error:null});
 for(const context of ['foreground-no-pip','foreground-pip','background-no-pip','background-pip']){
  const events=[],g=make((kind,data)=>events.push({kind,...data})),v=video();

@@ -77,7 +77,7 @@ Make sure your script manager permits it to run on these addresses.
 
 ### Update or uninstall
 
-To update, let your user script manager check its configured update URL, or replace the installed script with the newer published file from the main branch, then reload Twitch. Verify the new version in the overlay. Saved options and overlay preferences normally persist between updates on the same Twitch origin.
+To update, let your user script manager check its configured update URL, or replace the installed script with the newer published file from the main branch, then reload Twitch. Verify the new version in the overlay. When a newer published userscript is available, an **Update available** link appears below the project URL and opens the installable userscript directly. The check requests only the distribution header where supported, no more than once every four hours per Twitch origin across tabs and reloads. The update link is independent of the Show project URL setting. Checks run while the overlay is visible in a foreground tab. If storage or cross-tab locking is unavailable, network checks are skipped; failed requests also observe the four-hour interval. Saved options and overlay preferences normally persist between updates on the same Twitch origin.
 
 To temporarily disable the script, turn it off in your user script manager and reload Twitch. To uninstall, remove it from the manager. Saved preferences in Twitch's local site storage may remain after uninstallation.
 

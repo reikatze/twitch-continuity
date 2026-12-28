@@ -1,5 +1,5 @@
 {
-  "version": "1.2.0",
+  "version": "1.2.1",
   "engine": [
     "runtime/performance-diagnostics.js",
     "runtime/network-cache.js",

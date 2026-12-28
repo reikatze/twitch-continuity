@@ -68,7 +68,7 @@ function assemble(root = projectRoot) {
   output = replaceOnce(output, '/* @tc:runtime */\n', runtime);
   output = replaceOnce(output, '/* @tc:page */', page.map(read).join('').slice(0, -1));
   assert(!output.includes('/* @tc:'), 'Unexpected unresolved source marker');
-  assert.equal(output.split(versionToken).length - 1, 4, 'Expected four release version markers');
+  assert.equal(output.split(versionToken).length - 1, 5, 'Expected five release version markers');
   output = output.replaceAll(versionToken, version);
 
   assert(output.startsWith('// ==UserScript==\n'), 'Missing leading metadata');

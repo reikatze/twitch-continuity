@@ -1,6 +1,7 @@
 function togglePanel() {
   if (panel) {
     overlayPreference.setVisible(false);
+    stopUpdateIndicator();
     exceptionUiRefresh = null;
     for (const[id, entry]of overlaySections) overlayOpen.set(id, entry.details.open);
     if (catalogDetails) catalogOpen = catalogDetails.open;
@@ -37,7 +38,7 @@ function togglePanel() {
   });
   panel.setAttribute('aria-label', 'Twitch Continuity diagnostics');
   const overlayNode = panel;
-  const ledLayer = document.createElement('div'), projectLink = document.createElement('a');
+  const ledLayer = document.createElement('div'), projectLink = document.createElement('a'), updateLink = createUpdateLink('var(--tc-overlay-link)');
   ledLayer.setAttribute('aria-hidden', 'true');
   Object.assign(ledLayer.style, {
     position: 'absolute', inset: '0', borderRadius: 'inherit', overflow: 'hidden',
@@ -110,6 +111,7 @@ function togglePanel() {
     const linkDisplay = showProjectUrl ? 'block' : 'none';
     if (projectLink.style.display !== linkDisplay) {
       projectLink.style.display = linkDisplay;
+      updateLink.style.marginTop = showProjectUrl ? '3px' : '8px';
       overlayWidth();
     }
     ledsEnabled = workingLeds;
@@ -440,7 +442,7 @@ function togglePanel() {
   Object.assign(projectLink.style, {
     display: 'block',
     flex: '0 0 auto',
-    marginTop: '4px',
+    marginTop: '8px',
     minWidth: '0',
     color: 'var(--tc-overlay-link)',
     font: '11px/1.3 system-ui, sans-serif',
@@ -449,11 +451,12 @@ function togglePanel() {
     whiteSpace: 'normal',
     overflowWrap: 'anywhere'
   });
-  panel.append(projectLink, leftGrip, rightGrip);
+  panel.append(projectLink, updateLink, leftGrip, rightGrip);
   syncAppearance();
   document.documentElement.append(panel);
   panelLayout = createOverlayLayout(panel, body, panelText, minButton, resetButton, leftGrip, rightGrip, overlayPreference, () => [...overlaySections.values()].some(e => e.details.open), refreshOverlayNow);
   panelLayout.setWorking = setWorking;
+  startUpdateIndicator(updateLink, overlayWidth);
   overlayWidth();
   refreshOverlayNow();
   overlayWidth();

@@ -8,6 +8,191 @@ const exceptionKey = 'twitch-continuity-channel-exceptions-v1';
 const reservedChannelPaths = new Set(['directory','downloads','settings','subscriptions','inventory','drops','wallet','videos','search','following','creatorcamp','products','turbo','prime','store','jobs','login','signup','activate','friends','messages','moderator','dashboard','collections','clips','team','p','popout','embed','squad','u','security','communities','broadcast']);
 let exceptionStorage = null;
 try { exceptionStorage = window.localStorage; } catch {}
+// The update check reads only the public distribution header. No playback data
+// is sent, and no downloaded JavaScript is evaluated or installed.
+const updateDownloadUrl = 'https://raw.githubusercontent.com/reikatze/twitch-continuity/refs/heads/main/twitch-continuity.user.js';
+const updateStorageKey = 'twitch-continuity-update-check-v1';
+const updateInterval = 4 * 60 * 60 * 1000;
+const installedUpdateVersion = '__TC_VERSION__';
+
+function updateVersionParts(value) {
+  if (typeof value !== 'string' || !/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(value)) return null;
+  const parts = value.split('.').map(Number);
+  return parts.every(Number.isSafeInteger) ? parts : null;
+}
+
+function updateIsNewer(remote, installed) {
+  const a = updateVersionParts(remote), b = updateVersionParts(installed);
+  if (!a || !b) return false;
+  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] > b[i];
+  return false;
+}
+
+function parseUpdateHeader(text) {
+  const block = /^\/\/ ==UserScript==\r?\n([\s\S]*?)^\/\/ ==\/UserScript==\r?$/m.exec(text);
+  if (!block || block.index !== 0) return null;
+  const tags = name => [...block[1].matchAll(new RegExp('^//\\s*@' + name + '[ \\t]+([^\\r\\n]+)$', 'gm'))].map(m => m[1].trim());
+  const names = tags('name'), namespaces = tags('namespace'), versions = tags('version');
+  if (names.length !== 1 || names[0] !== 'Twitch Continuity' || namespaces.length !== 1 || namespaces[0] !== 'local.twitch.continuity' || versions.length !== 1) return null;
+  return updateVersionParts(versions[0]) ? versions[0] : null;
+}
+
+async function readPublishedUpdateVersion(fetcher, timeoutMs = 8000) {
+  const controller = new AbortController(), limit = 8192;
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  let reader = null;
+  try {
+    const response = await fetcher(updateDownloadUrl, {
+      method: 'GET', credentials: 'omit', referrerPolicy: 'no-referrer',
+      cache: 'no-store', redirect: 'error', headers: {Range: 'bytes=0-8191'},
+      signal: controller.signal
+    });
+    if (response.status !== 200 && response.status !== 206 || !response.body?.getReader) return null;
+    reader = response.body.getReader();
+    const bytes = new Uint8Array(limit);
+    let used = 0;
+    const decoder = new TextDecoder();
+    while (used < limit) {
+      const {done, value} = await reader.read();
+      if (done) break;
+      const count = Math.min(limit - used, value.length);
+      bytes.set(value.subarray(0, count), used);
+      used += count;
+      const text = decoder.decode(bytes.subarray(0, used));
+      if (/^\/\/ ==\/UserScript==\r?$/m.test(text)) return parseUpdateHeader(text);
+    }
+    return null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timeout);
+    if (reader) try { void reader.cancel().catch(() => {}); } catch {}
+    controller.abort();
+  }
+}
+
+// Serialize the timestamp reservation with a same-origin Web Lock. An
+// unavailable lock or storage must not turn into repeated uncoordinated checks.
+function createUpdateChecker(storage, locks, fetchVersion, clock = Date.now) {
+  function read() {
+    try {
+      if (!storage) return null;
+      const raw = storage.getItem(updateStorageKey), saved = raw ? JSON.parse(raw) : null;
+      return {
+        attemptedAt: Number.isSafeInteger(saved?.attemptedAt) && saved.attemptedAt >= 0 ? saved.attemptedAt : null,
+        version: updateVersionParts(saved?.version) ? saved.version : null
+      };
+    } catch { return null; }
+  }
+  function nextDelay() {
+    const saved = read();
+    if (!saved || typeof locks?.request !== 'function') return null;
+    if (saved.attemptedAt === null) return 0;
+    return Math.max(0, Math.min(updateInterval, saved.attemptedAt + updateInterval - clock()));
+  }
+  async function check() {
+    if (nextDelay() !== 0) return read()?.version ?? null;
+    try {
+      await locks.request(updateStorageKey, {mode: 'exclusive'}, async () => {
+        const saved = read(), now = clock();
+        if (!saved || saved.attemptedAt !== null && now - saved.attemptedAt < updateInterval) return;
+        const reservation = {attemptedAt: now, version: saved.version};
+        // Reserve before starting I/O, including attempts that ultimately fail.
+        storage.setItem(updateStorageKey, JSON.stringify(reservation));
+        const version = await fetchVersion();
+        if (updateVersionParts(version) && read()?.attemptedAt === now) {
+          storage.setItem(updateStorageKey, JSON.stringify({attemptedAt: now, version}));
+        }
+      });
+    } catch {}
+    return read()?.version ?? null;
+  }
+  return {check, nextDelay, version: () => read()?.version ?? null};
+}
+
+let updateLocks = null;
+try { updateLocks = navigator.locks; } catch {}
+const updateNativeFetch = typeof window.fetch === 'function' ? window.fetch.bind(window) : null;
+const releaseUpdateChecker = createUpdateChecker(exceptionStorage, updateLocks,
+  () => updateNativeFetch ? readPublishedUpdateVersion(updateNativeFetch) : Promise.resolve(null));
+let detachUpdateIndicator = null;
+
+function stopUpdateIndicator() {
+  detachUpdateIndicator?.();
+  detachUpdateIndicator = null;
+}
+
+// Only a visible overlay schedules work. A cached notification can be shown
+// immediately, even if the next check is not due.
+function startUpdateIndicator(link, layoutChanged) {
+  stopUpdateIndicator();
+  let stopped = false, pending = false, timer = null;
+  function render() {
+    if (stopped) return;
+    const version = releaseUpdateChecker.version();
+    const visible = updateIsNewer(version, installedUpdateVersion);
+    const display = visible ? 'block' : 'none';
+    if (visible) link.title = 'Install Twitch Continuity v' + version;
+    if (link.style.display !== display) {
+      link.style.display = display;
+      layoutChanged();
+    }
+  }
+  function schedule() {
+    if (timer !== null) clearTimeout(timer);
+    timer = null;
+    if (stopped || pending || document.hidden) return;
+    const delay = releaseUpdateChecker.nextDelay();
+    if (delay !== null) timer = setTimeout(run, Math.max(0, delay));
+  }
+  async function run() {
+    timer = null;
+    render();
+    if (stopped || pending || document.hidden) return;
+    pending = true;
+    try { await releaseUpdateChecker.check(); } finally {
+      pending = false;
+      render();
+      // If storage/locking did not permit a reservation, avoid a tight retry loop.
+      if (releaseUpdateChecker.nextDelay() !== 0) schedule();
+      else if (!stopped && !document.hidden) timer = setTimeout(run, updateInterval);
+    }
+  }
+  function refresh() {
+    render();
+    schedule();
+  }
+  const changed = e => {
+    if (e.key === updateStorageKey || e.key === null) refresh();
+  };
+  document.addEventListener('visibilitychange', refresh);
+  window.addEventListener('pageshow', refresh);
+  window.addEventListener('storage', changed);
+  detachUpdateIndicator = () => {
+    stopped = true;
+    if (timer !== null) clearTimeout(timer);
+    document.removeEventListener('visibilitychange', refresh);
+    window.removeEventListener('pageshow', refresh);
+    window.removeEventListener('storage', changed);
+  };
+  refresh();
+  return refresh;
+}
+
+function createUpdateLink(color) {
+  const link = document.createElement('a');
+  link.href = updateDownloadUrl;
+  link.textContent = 'Update available';
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  Object.assign(link.style, {
+    display: 'none', flex: '0 0 auto', marginTop: '3px', minWidth: '0',
+    color, font: '600 11px/1.3 system-ui, sans-serif', textAlign: 'left',
+    textDecoration: 'underline', overflowWrap: 'anywhere'
+  });
+  return link;
+}
+
 function exceptionChannel() {
   const player = location.hostname === 'player.twitch.tv';
   const channel = (player ? new URL(location.href).searchParams.get('channel') || '' : location.pathname.match(/^\/([a-z0-9_]{1,25})(?:\/(?:about|videos|clips|schedule|collections|featured))?\/?$/i)?.[1] || '').toLowerCase();
@@ -103,6 +288,7 @@ function startExcludedOverlay() {
   function toggle() {
     if (node) {
       preferences.setVisible(false);
+      stopUpdateIndicator();
       exceptionUiRefresh = null;
       node.remove();
       node = layout = null;
@@ -142,7 +328,7 @@ function startExcludedOverlay() {
     const link = document.createElement('a');
     link.href = 'https://github.com/reikatze/twitch-continuity';
     link.textContent = link.href; link.target = '_blank'; link.rel = 'noopener noreferrer';
-    Object.assign(link.style,{display:a.showProjectUrl ? 'block' : 'none',marginTop:'4px',color:light ? '#382162' : '#d9c2ff',font:'11px/1.3 system-ui,sans-serif',textAlign:'left',overflowWrap:'anywhere'});
+    Object.assign(link.style,{display:a.showProjectUrl ? 'block' : 'none',marginTop:'8px',color:light ? '#382162' : '#d9c2ff',font:'11px/1.3 system-ui,sans-serif',textAlign:'left',overflowWrap:'anywhere'});
     function corner(side, cursor) {
       const b = document.createElement('button');
       b.type = 'button'; b.setAttribute('aria-label','Resize overlay from bottom ' + side + '; use arrow keys');
@@ -150,10 +336,13 @@ function startExcludedOverlay() {
       return b;
     }
     const left = corner('left','nesw-resize'), right = corner('right','nwse-resize');
-    node.append(link,left,right);
+    const updateLink = createUpdateLink(light ? '#382162' : '#d9c2ff');
+    updateLink.style.marginTop = a.showProjectUrl ? '3px' : '8px';
+    node.append(link,updateLink,left,right);
     document.documentElement.append(node);
     layout = createOverlayLayout(node,body,grip,min,reset,left,right,preferences,() => false,() => {});
     layout.apply();
+    startUpdateIndicator(updateLink, () => layout?.apply());
     exceptionUiRefresh = () => updateExceptionHeart(heart);
   }
   window.addEventListener('resize', () => layout?.apply());

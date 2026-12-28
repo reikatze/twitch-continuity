@@ -23,7 +23,7 @@ function readChannelExceptions() {
 let channelExceptions = readChannelExceptions();
 let exceptionRoute = exceptionChannel();
 const excludedPage = channelExceptions.has(exceptionRoute);
-let exceptionUiRefresh = null, exceptionTransition = false;
+let exceptionUiRefresh = null, exceptionTransition = false, continuityNavigationHook = null;
 function refreshExceptionBoundary() {
   if (exceptionTransition) return;
   const channel = exceptionChannel();
@@ -31,6 +31,7 @@ function refreshExceptionBoundary() {
   exceptionRoute = channel;
   channelExceptions = readChannelExceptions();
   applyExceptionBoundary();
+  continuityNavigationHook?.(channel);
 }
 function applyExceptionBoundary() {
   const changed = !exceptionTransition && channelExceptions.has(exceptionRoute) !== excludedPage;

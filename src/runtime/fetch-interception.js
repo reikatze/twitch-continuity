@@ -61,6 +61,8 @@
       } catch {}
     }
     const path = requested.pathname;
+    const earlyChannel = requested.hostname === 'usher.ttvnw.net' && path.match(/^\/api\/(?:v2\/)?channel\/hls\/([a-z0-9_]{1,25})\.m3u8$/i)?.[1]?.toLowerCase();
+    if (earlyChannel && (typeof routeState?.expectedChannel !== 'string' || routeState.expectedChannel === earlyChannel) && String(init?.method || input?.method || 'GET').toUpperCase() === 'GET') prepareChannel(earlyChannel, requested.href);
     const isPlaylist = /\.m3u8$/i.test(path), mediaRequest = /\.(?:ts|m4s|mp4|aac|m4a|cmfv|cmfa)$/i.test(path);
     const markTime = markedSegments.get(requested.href);
     const markedRequest = !!markTime && Date.now() - markTime < 180000;
@@ -307,6 +309,7 @@
       prepareUpcoming(v, inspection);
       if (strict) for (const segment of inspection.segments) if (segment.url && !segment.marked) deniedSegments.delete(segment.url);
       if (!inspection.hasContinuityMarkers) {
+        publishPeerMedia(v, s, inspection);
         if (nativePassChannel === v.root.channel) nativePassChannel = null;
         if (routeState?.recoverySearch?.channel === v.root.channel) {
           lossSearchBurst = {id: routeState.recoverySearch.id, count: 3};

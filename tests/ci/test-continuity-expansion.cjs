@@ -80,7 +80,9 @@ test('secondary contexts remain out of warming, rotate at a bounded cadence and 
   assert.equal(f.api.nextSecondarySource(root, 11999), null);
   assert.equal(f.api.nextSecondarySource(root, 12000), 'frontpage');
   assert.equal(f.api.nextSecondarySource(root, 24000), 'site');
-  assert.equal(f.api.nextSecondarySource(root, 36000), 'mobile_web');
+  assert.equal(f.api.nextSecondarySource(root, 36000), 'ps4');
+  assert.equal(f.api.nextSecondarySource(root, 48000), 'ps5');
+  assert.equal(f.api.nextSecondarySource(root, 60000), 'mobile_web');
 });
 
 test('hidden and picture-in-picture policy prevents secondary context requests', async () => {

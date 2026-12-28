@@ -14,14 +14,16 @@
   async function getMaster(root, type, signal = null) {
     const recovery = !!signal;
     const query = 'query PlaybackAccessToken($login:String!,$playerType:String!,$platform:String!){streamPlaybackAccessToken(channelName:$login,params:{platform:$platform,playerBackend:"mediaplayer",playerType:$playerType}){value signature}}';
-    const platform = type === 'autoplay' ? 'android' : 'web';
+    const consoleContext = type === 'ps4' || type === 'ps5';
+    const platform = consoleContext ? type : type === 'autoplay' ? 'android' : 'web';
+    const playerType = consoleContext ? 'site' : type;
     const headers = {'Client-ID': 'kimne78kx3ncx6brgo4mv6wki5h1ko', 'Content-Type': 'application/json'};
     let payload, token, method = 'direct';
     try {
       payload = JSON.parse(await timed('https://gql.twitch.tv/gql', {
         method: 'POST',
         headers,
-        body: JSON.stringify({query, variables: {login: root.channel, playerType: type, platform}})
+        body: JSON.stringify({query, variables: {login: root.channel, playerType, platform}})
       }, {type, channel: root.channel, signal, recovery}));
       token = payload.data?.streamPlaybackAccessToken;
       if (!token?.value || !token?.signature) {
@@ -43,7 +45,7 @@
             login: root.channel,
             isVod: false,
             vodID: '',
-            playerType: type,
+            playerType,
             platform
           },
           extensions: {
@@ -72,7 +74,8 @@
     const u = new URL(root.url);
     u.searchParams.set('token', token.value);
     u.searchParams.set('sig', token.signature);
-    u.searchParams.set('player_type', type);
+    u.searchParams.set('player_type', playerType);
+    if (consoleContext) u.searchParams.set('platform', platform);
     u.searchParams.delete('parent_domains');
     separatePlaybackSession(u);
     u.searchParams.set('p', String(Math.floor(Math.random() * 1e6)));

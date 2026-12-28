@@ -1,6 +1,6 @@
 const MIN_FALLBACK_HEIGHT = configurableOptions.active.minFallbackHeight;
 const ALLOW_INDEPENDENT_BACKUP = configurableOptions.active.independentBackup;
-const routeState = {current: null, recoverySearch: null};
+const routeState = {current: null, recoverySearch: null, preparationEnabled: true, expectedChannel: typeof exceptionChannel === 'function' ? exceptionChannel() : ''};
 let routeId = 0, routePhase = 'Ready', routeSince = 0, delaySwitches = 0, liveReturns = 0, routeCooldown = 0, returningChannel = '';
 const routedWorkers = new Set(), workerOrigins = new Map(), nativeReturnHold = new Map();
 let idleSearchOwner = null, routedIdleOwner = null;

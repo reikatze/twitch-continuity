@@ -165,7 +165,7 @@
       return;
     }
     const current = order.map(type => {
-      if (!selected.has(type) && prior.has(type)) {
+      if ((!selected.has(type) || prior.get(type)?.preparing) && prior.has(type)) {
         bump('selectiveMasterReuses');
         return prior.get(type);
       }
@@ -178,6 +178,7 @@
       return pool;
     });
     root.candidates = root.pending = current;
+    for (const pool of current) delete pool.preparing;
     root.warmed = Math.min(...current.map(pool => pool.at));
     Promise.allSettled(current.map(x => x.p)).then(() => {
       if (root.pending === current) root.pending = null;
@@ -193,6 +194,7 @@
     root.upcomingAt = now;
     const reuse = !!root.pending || now - root.warmed < 3000;
     if (!reuse) warm(root, true);
+    primeMedia(v, info);
     report({
       continuityPreparation: true,
       channel: root.channel,
@@ -216,6 +218,7 @@
         candidates: null
       };
       root.url = url;
+      takePreparation(root);
       root.lastSeen = Date.now();
       newestRoot = root;
       roots.set(channel, root);

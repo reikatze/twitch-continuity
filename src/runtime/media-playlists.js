@@ -2,7 +2,7 @@
   const masterRefreshInterval = 12000, parallelPerSource = 2;
   const types = ['embed', 'popout', 'autoplay', 'picture-by-picture'];
   // Secondary contexts are never included in routine warming or preferred sweeps.
-  const secondaryTypes = ['mobile_web', 'frontpage', 'site'];
+  const secondaryTypes = ['mobile_web', 'frontpage', 'site', 'ps4', 'ps5'];
 
   function readLiveSequence(lines) {
     let value;

@@ -97,7 +97,7 @@
         if (!compactSearch || /^Selected /.test(message)) diagnose(type, b.resolution + ': ' + message);
       }
       function rank(a, b) {
-        return Number(a.v.lower) - Number(b.v.lower) || height(b.v) - height(a.v) || Number(b.v.fps || 0) - Number(a.v.fps || 0) || (sourceScore(v.root, b.v.type) - sourceScore(v.root, a.v.type)) || b.v.bandwidth - a.v.bandwidth;
+        return Number(a.v.lower) - Number(b.v.lower) || height(b.v) - height(a.v) || Number(b.v.fps || 0) - Number(a.v.fps || 0) || (sourceScore(v.root, b.v.type) - sourceScore(v.root, a.v.type)) || (a.broadcastDistance != null && b.broadcastDistance != null ? a.broadcastDistance - b.broadcastDistance : 0) || b.v.bandwidth - a.v.bandwidth;
       }
       async function probe(type, b, lower) {
         if (stop || st.epoch !== epoch) return;
@@ -106,9 +106,10 @@
           report({probeStarted: 1});
         }
         const evidence = roundEvidence.get(type);
-        let x;
+        let x, cached;
         try {
-          x = await timed(b.url, {}, {
+          cached = !b.peerText && reusePreparedMedia(v.root.channel, b, searchController.signal);
+          x = b.peerText || cached?.text || await timed(b.url, {}, {
             type,
             channel: v.root.channel,
             tokenRef: b.tokenRef,
@@ -137,12 +138,15 @@
           if (aligned.reason?.startsWith('Continuity markers also present')) continuityFound++;
           if (masterAvailable(b) && browserSupport(b) === true && cleanIndependent(x, b.url, candidateInfo) && (!idleJob || !(Number.isFinite(candidateInfo.upcomingSeconds) && candidateInfo.upcomingSeconds <= 2))) {
             if (evidence) evidence.clean = true;
+            if (!cached) retainMedia(v.root.channel, b, x, candidateInfo);
             const header = playlistHeader(x, candidateInfo);
+            const {peerText, peerAt, ...candidateVariant} = b;
             const item = {
-              v: {...b, type, lower},
-              at: Date.now(),
+              v: {...candidateVariant, type, lower},
+              at: b.peerAt || cached?.at || Date.now(),
               freshness: edge(x, b.url, candidateInfo),
-              sequence: header.hasSeq ? header.seq : null
+              sequence: header.hasSeq ? header.seq : null,
+              broadcastDistance: Number.isSafeInteger(candidateInfo.liveSequence) && Number.isSafeInteger(originalInfo.liveSequence) ? Math.abs(candidateInfo.liveSequence - originalInfo.liveSequence) : null
             };
             if (!stop) cleanAlternatives.push(item);
             const freshness = o => Number.isFinite(o.freshness) ? o.freshness : -Infinity;
@@ -194,7 +198,14 @@
           await Promise.allSettled(wave.map(({b, lower}) => probe(type, b, lower)));
         }
       }
-      const done = Promise.allSettled(pools.map((pool, index) => runPool(pool, index)));
+      const peer = !idleJob && peerCandidate(v, originalInfo);
+      if (peer && !searchController.signal.aborted && st.epoch === epoch) {
+        const b = {...peer.variant, peerText: peer.text, peerAt: peer.at};
+        total++;
+        roundEvidence.set('peer-player', {total: 1, finished: 0, clean: false});
+        await probe('peer-player', b, false);
+      }
+      const done = delayed ? Promise.resolve([]) : Promise.allSettled(pools.map((pool, index) => runPool(pool, index)));
       await Promise.race([first, done]);
       if (delayed) {
         await Promise.race([done, wait(300)]);
@@ -221,7 +232,7 @@
       if (st.epoch === epoch) {
         for (const[type, e]of roundEvidence) {
           if (compactSearch) diagnose(type, e.finished + '/' + e.total + ' checked; ' + (e.clean ? 'Verified clean candidate' : 'No verified clean candidate'));
-          if (e.clean || !quick && e.total > 0 && e.finished >= e.total) learnSource(v.root, type, e.clean);
+          if (type !== 'peer-player' && (e.clean || !quick && e.total > 0 && e.finished >= e.total)) learnSource(v.root, type, e.clean);
           if (e.clean || e.total > 0 && e.finished >= e.total) noteRetry(v.root, type, e.clean, quick ? 'preferred' : 'full', e.finished, false);
         }
         if (roundEvidence.size) publishRetryPriority(v.root);

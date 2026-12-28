@@ -35,10 +35,13 @@
     'frontpage',
     'mobile',
     'mobile_web',
+    'ps4',
+    'ps5',
+    'peer-player',
     'theatre',
     'unknown'
   ].includes(x) ? x : 'unknown';
-  const safePlatform = x => ['web', 'android', 'ios', 'tv', 'desktop', 'mobile'].includes(x) ? x : 'unknown';
+  const safePlatform = x => ['web', 'android', 'ios', 'tv', 'desktop', 'mobile', 'ps4', 'ps5'].includes(x) ? x : 'unknown';
 
   function tokenMetadata(token, type, platform, kind, channel, method = 'master-query') {
     const work = beginWork();

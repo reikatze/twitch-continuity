@@ -316,6 +316,16 @@ While the preserved route is suppressed, an advancing clean native playlist may 
 
 Stable, confirmed native and independent playback use a 500 ms monitoring cadence, returning to the fast cadence during critical transitions. Adaptive diagnostics coalesce routine, unchanged confirmed playback heartbeats to three-second intervals while preserving full periodic diagnostics and immediate transitions. When quiet fallback is disabled, unused timeline and media-history tracking is skipped.
 
+### Early preparation and session reuse
+
+Enabled independent recovery starts two preferred source acquisitions alongside an eligible channel master request, or on a recognized channel navigation when a recently observed player and previous master provide a safe template. Each prepared source can check one supported media rendition. The remaining sources use normal warming; the native response is not intentionally held for speculative preparation. Obsolete navigation preparation is cancelled, and this path does not run when independent backup is disabled. A known background, PiP or paused context does not initiate early preparation.
+
+Clean media observations may satisfy one matching search probe within 2.5 seconds, with a four-entry in-memory cache. Native players in the same document can also exchange a bounded, recent, codec-compatible media observation. These observations never directly replace a native media playlist; a selected route must still pass the existing fresh reset-time verification. The data is not persisted or included in debug exports. A newly created worker can receive an eligible observation retained in the page for the same channel.
+
+Console platform contexts are secondary candidates, evaluated through the existing bounded foreground search and request-protection policy. Comparable broadcast sequence values provide additional candidate ranking evidence without relaxing the existing codec and timeline rules. Native worker quality commands are measured without issuing new commands or changing Auto mode.
+
+The performance section and diagnostic export include early preparation starts, reuses and cancellations, warm media checks and reuses, peer observation counts and native quality command counts. The additional media requests may increase startup network activity; live validation is required to determine the net effect.
+
 ## Development and validation
 
 ### Source and build

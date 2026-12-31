@@ -1,6 +1,21 @@
 function handleRouteEvent(event) {
   const route = routeState.current;
   if (!route || route.id !== event.id || route.channel !== event.channel || currentChannel() !== route.channel) return;
+  if (event.routeEvent === 'reserve-window') {
+    const was = !!route.reserveActive;
+    route.reserveActive = event.kind === 'reserve';
+    if (route.reserveActive) {
+      if (!was) trackContinuity('continuity-event', {hidden: actualDocumentHidden()}, route.channel);
+      playbackState.set(route.channel, {kind: 'backup', reserve: true, at: Date.now()});
+      status = routePhase = 'Verified reserve playlist; awaiting playback evidence';
+    } else if (event.kind === 'original') {
+      if (route.nativePinned) trackContinuity('native-clean', {nativeHeight: route.activeRenditionHeight || route.nativeHeight}, route.channel);
+      playbackState.set(route.channel, {kind: route.nativePinned ? 'clean' : 'backup', at: Date.now()});
+      status = routePhase = 'Original verified rendition restored';
+    }
+    return;
+  }
+  if (route.reserveActive && ['upgrade', 'live-ready', 'quality-ready', 'stagnation-ready', 'pass-native-ready'].includes(event.routeEvent)) return;
   if (event.routeEvent === 'transport-failed') {
     const now = Date.now();
     if (route.nativePinned && route.playing && Number.isFinite(event.requestStarted) && event.requestStarted >= routeSince && Number.isFinite(event.failedAt) && event.failedAt >= event.requestStarted && now >= event.failedAt && now - event.failedAt <= 10000) route.transportFailureAt = event.failedAt;
@@ -45,6 +60,7 @@ function handleRouteEvent(event) {
   }
   if (route.backgroundPass && ['upgrade', 'live-ready', 'quality-ready', 'stagnation-ready'].includes(event.routeEvent)) return;
   if (event.routeEvent === 'catalog-ready') {
+    route.reserveActive = false;
     route.catalogSize = Math.max(1, Math.min(6, Number(event.count) || 1));
     route.catalogHeights = (event.variants || []).filter(v => typeof v === 'string' && /^\d{1,4}p$/.test(v)).slice(0, 6);
     route.activeRenditionHeight = null;
@@ -329,11 +345,11 @@ function handleRouteEvent(event) {
       route.idleSearchId = null;
       publishRoute();
     }
-    status = route.backgroundHeld ? 'Background player awaiting playback' : route.playbackConfirmed ? (route.nativePinned ? 'Verified native playback' : 'Verified clean backup playback') : 'Verified playlist; awaiting actual playback';
-    routePhase = route.backgroundHeld ? 'Waiting for playback or foreground tab' : (route.nativePinned ? 'Verified native live: ' : 'Independent backup: ') + (event.label || route.label) + (route.playbackConfirmed ? '' : ' (awaiting playback)');
+    status = route.reserveActive ? 'Verified reserve playlist' : route.backgroundHeld ? 'Background player awaiting playback' : route.playbackConfirmed ? (route.nativePinned ? 'Verified native playback' : 'Verified clean backup playback') : 'Verified playlist; awaiting actual playback';
+    routePhase = route.reserveActive ? 'Verified reserve playlist; monitoring playback' : route.backgroundHeld ? 'Waiting for playback or foreground tab' : (route.nativePinned ? 'Verified native live: ' : 'Independent backup: ') + (event.label || route.label) + (route.playbackConfirmed ? '' : ' (awaiting playback)');
     routeSince = Date.now();
     lastBackupAt.set(route.channel, Date.now());
-    playbackState.set(route.channel, {kind: route.nativePinned ? 'clean' : 'backup', at: Date.now(), \u0070\u0072\u0065Roll: false});
+    playbackState.set(route.channel, {kind: route.reserveActive ? 'backup' : route.nativePinned ? 'clean' : 'backup', reserve: !!route.reserveActive, at: Date.now(), \u0070\u0072\u0065Roll: false});
   }
   if (event.routeEvent === 'upgrade' && !route.nativePinned && !route.recovering && !route.stagnant && route.playing && Date.now() - (route.upgradedAt || 0) > 15000) {
     if (deferRouteReset(route, 'backup-upgrade', event)) return;

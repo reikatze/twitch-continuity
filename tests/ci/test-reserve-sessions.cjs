@@ -121,3 +121,94 @@ test('incompatible candidates are rejected, held briefly only after switching, t
   f.step(3);await f.poll();assert(f.events.some(e=>e.reserveFallback));
   assert.equal(f.api.track(),null);
 });
+
+function routedFixture(nativePinned = true) {
+  const clock = testClock(), requests = [], events = [], start = clock.now()-12000;
+  let n=0, marked=false, reserveMarked=false, omitLive=false, extra='', pending=false;
+  const nativeURL=BASE+'native.m3u8', nativeMaster=masterPlaylist(nativeURL);
+  const item={url:nativeURL,resolution:'1280x720',codecs:'avc1.640028,mp4a.40.2',fps:'30',bandwidth:1000000,tokenRef:'anchor-token',singleMaster:nativeMaster};
+  const route={id:9,channel:'test',nativePinned,playing:true,playbackConfirmed:true,variant:nativeURL,master:nativeMaster,tokenRef:item.tokenRef,type:nativePinned?'verified-native':'autoplay',label:'720p',nativeHeight:720,nativeResolution:item.resolution,nativeFps:item.fps,nativeCodecs:item.codecs,nativeBandwidth:item.bandwidth,renditionChoices:[item],nativeQualityVariants:[item],forceSingle:true};
+  const state={current:route,expectedChannel:'test',preparationEnabled:true,reserveConfig:{enabled:true,count:2,interval:30},
+    backgroundPolicy:{channel:'test',routeId:9,at:clock.now(),hidden:false,pip:false,moving:true}};
+  let release;
+  const scope={location:{href:'https://www.twitch.tv/test'},MediaSource:{isTypeSupported:()=>true},fetch:async(input,init)=>{
+    const u=new URL(input);requests.push({u,init});
+    if(u.hostname==='gql.twitch.tv'){
+      const type=JSON.parse(init.body).variables.playerType;
+      return new Response(JSON.stringify({data:{streamPlaybackAccessToken:{value:JSON.stringify({expires:(clock.now()+120000)/1000,kind:type}),signature:'private-'+type}}}));
+    }
+    if(u.hostname==='usher.ttvnw.net')return new Response(masterPlaylist(BASE+(u.searchParams.get('player_type')||'native')+'.m3u8'));
+    const type=u.pathname.split('/').at(-1).replace('.m3u8','');
+    if (pending && type!=='native' && init?.credentials==='omit') await new Promise(resolve=>{const prev=release;release=()=>{prev?.();resolve();};});
+    let text=media(start+n*2000,n,type,type==='native'?extra:'',type==='native'?marked:reserveMarked);
+    if(type==='native' && omitLive)text=text.replace(/^#EXT-X-TWITCH-LIVE-SEQUENCE:.*\n/m,'');
+    return new Response(text);
+  }};
+  const install=vm.runInNewContext('('+exposed+')',{URL,Response,AbortController,setTimeout,clearTimeout,Date:clock.Date,Promise});
+  const api=install(scope,e=>events.push(e),144,null,false,true,state);
+  return {api,scope,state,route,events,requests,clock,step(k=1){n+=k;clock.advance(k*2000);state.backgroundPolicy.at=clock.now();},
+    mark(v=true){marked=v;},markReserves(v=true){reserveMarked=v;},omitLive(v=true){omitLive=v;},extra(t){extra=t;},
+    delay(){pending=true;},release(){pending=false;release?.();},poll:()=>scope.fetch(nativeURL),master:()=>scope.fetch(ROOT),
+    policy(p){Object.assign(state.backgroundPolicy,p,{at:clock.now()});}};
+}
+
+for(const nativePinned of [true,false])test('routed '+(nativePinned?'native':'independent')+' keeps reserves alive, switches and restores same catalog generation',async()=>{
+  const f=routedFixture(nativePinned);
+  await f.master();await settle();await f.poll();await settle();
+  assert.equal(f.api.track()?.routeId,9);
+  assert.equal(f.api.perfDelta.reserveSessionsOpened,2);
+  f.step(15);await f.poll();await settle();
+  assert.equal(f.api.perfDelta.reservePlaylistChecks,4);
+  f.step();f.mark();
+  const output=await (await f.poll()).text();assert.match(output,/embed-21\.ts/);
+  assert.equal(f.api.perfDelta.reserveRoutedSwitches,1);
+  assert.equal(f.state.current.id,9);
+  assert(f.events.some(e=>e.routeEvent==='reserve-window'&&e.kind==='reserve'));
+  assert(!f.events.some(e=>e.routeEvent==='failed'||e.routeEvent==='catalog-fallback-checking'));
+  f.step();f.mark(false);
+  const returned=await(await f.poll()).text();assert.match(returned,/native-22\.ts/);
+  assert.equal(f.api.perfDelta.reserveNativeReturns,1);
+  assert(f.events.some(e=>e.routeEvent==='reserve-window'&&e.kind==='original'));
+  f.state.current={...f.route,id:10};f.state.cancelObsolete();
+  assert.equal(f.api.track(),null);
+});
+test('advancing background playback may switch without reset, including missing live index with exact old URI overlap',async()=>{
+  const f=routedFixture();await f.master();await settle();await f.poll();
+  f.step();f.policy({hidden:true,preserve:true,moving:true});f.mark();f.omitLive();
+  const result=await f.poll();assert.equal(result.status,200);
+  assert.match(await result.text(),/embed-6\.ts/);
+  assert.equal(f.api.perfDelta.reserveBackgroundSwitches,1);
+  assert(!f.events.some(e=>e.routeEvent==='background-pass'||e.routeEvent==='failed'));
+});
+test('unobserved background cannot switch; original pass-through and baseline invalidation remain intact',async()=>{
+  const f=routedFixture();await f.master();await settle();await f.poll();
+  f.step();f.policy({hidden:true,preserve:true,moving:false});f.mark();
+  const result=await f.poll();assert.equal(result.status,200);
+  assert.match(await result.text(),/native-6\.ts/);
+  assert(!f.api.perfDelta.reserveRoutedSwitches);
+  assert.equal(f.api.track(),null);
+  assert(f.events.some(e=>e.routeEvent==='background-pass'));
+});
+test('unknown playlist tags explain rejected baseline, independent segments flag supported',async()=>{
+  const f=routedFixture();await f.master();await settle();f.extra('#EXT-X-TWITCH-PREFETCH:future.ts\n');await f.poll();
+  assert.equal(f.api.track(),null);
+  assert(f.events.some(e=>e.reserveDiagnostic&&e.reason==='Prefetch identity not verified'));
+  f.step();f.extra('#EXT-X-INDEPENDENT-SEGMENTS\n');await f.poll();
+  assert(f.api.track()?.independent);
+});
+test('routed incompatible reserve windows hold briefly then withhold raw reassigned identities',async()=>{
+  const f=routedFixture();await f.master();await settle();await f.poll();
+  f.step();f.mark();await f.poll();assert(f.api.track()?.active);
+  f.markReserves();f.step();const held=await(await f.poll()).text();assert.equal(held,f.api.track().text);
+  f.step(3);const result=await f.poll();assert.equal(result.status,409);
+  assert(f.events.some(e=>e.reserveFallback));
+  assert(f.events.some(e=>e.routeEvent==='failed'));
+});
+test('route changed during fresh reserve probe cannot commit obsolete response',async()=>{
+  const f=routedFixture();await f.master();await settle();await f.poll();
+  f.step();f.mark();f.delay();const pending=f.poll();await settle();
+  f.state.current={...f.route,id:10};f.state.cancelObsolete();f.release();
+  assert.equal((await pending).status,409);
+  assert.equal(f.api.track(),null);
+  assert(!f.api.perfDelta.reserveRoutedSwitches);
+});

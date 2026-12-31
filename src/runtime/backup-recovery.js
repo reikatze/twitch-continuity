@@ -218,35 +218,45 @@
       const evidence = new Map();
       publishRetryPriority(root, root.priorityNames || types, 'ranking-update');
       const result = await raceBudget(Promise.allSettled(sources.map(async type => {
-        let list;
+        let list, reusedReserve = false;
         const warmed = !optional && Date.now() - root.warmed >= 0 && Date.now() - root.warmed <= 20000 && root.candidates?.find(x => x.type === type && !masterDue(x, Date.now()));
         try {
-          list = await(warmed ? warmed.p : getMaster(root, type, signal));
+          const retained = reservePool(route.channel, type);
+          const independent = retained?.list.some(d => d.tokenRef !== route.tokenRef && !binding.entries.has(d.url) && (compatible(base, d) || lowerCompatible(base, d)));
+          if (independent) {
+            list = retained.list;
+            reusedReserve = true;
+            bump('reserveRecoveryReuses');
+          } else list = await(warmed ? warmed.p : getMaster(root, type, signal));
         } catch {
           return;
         }
         if (!current()) return;
-        const eligible = list.filter(d => d.tokenRef !== route.tokenRef && !binding.entries.has(d.url) && catalogEndpoint(d) && masterAvailable(d) && browserSupport(d) === true && (compatible(base, d) || lowerCompatible(base, d))).sort((a, b) => Number(compatible(base, b)) - Number(compatible(base, a)) || height(b) - height(a) || Number(b.fps) - Number(a.fps));
-        const choices = eligible.slice(0, 2);
-        const evidenceForType = {total: choices.length, marked: 0, clean: false};
+        const evidenceForType = {total: 0, marked: 0, clean: false};
         evidence.set(type, evidenceForType);
-        await Promise.allSettled(choices.map(async b => {
-          if (!current()) return;
-          checked++;
-          const text = await timed(b.url, {}, {
-            type,
-            channel: route.channel,
-            tokenRef: b.tokenRef,
-            signal,
-            recovery: true
-          });
-          if (!current()) return;
-          const i = inspect(text, b.url), e = edge(text, b.url, i), now = Date.now();
-          if (i.hasContinuityMarkers) evidenceForType.marked++;
-          if (!cleanIndependent(text, b.url, i) || Number.isFinite(i.upcomingSeconds) && i.upcomingSeconds <= 3 || !Number.isFinite(e) || e < markedEdge - 6000 || Number.isFinite(priorEdge) && e < priorEdge - 2000 || optional && Number.isFinite(baseline) && e < baseline - 2000 || now - e > 12000 || e - now > 12000) return;
-          evidenceForType.clean = true;
-          good.push({v: {...b, type}, edge: e, at: now});
-        }));
+        const verify = async (catalog, anonymous) => {
+          const eligible = catalog.filter(d => d.tokenRef !== route.tokenRef && !binding.entries.has(d.url) && catalogEndpoint(d) && masterAvailable(d) && browserSupport(d) === true && (compatible(base, d) || lowerCompatible(base, d))).sort((a, b) => Number(compatible(base, b)) - Number(compatible(base, a)) || height(b) - height(a) || Number(b.fps) - Number(a.fps));
+          const choices = eligible.slice(0, 2);
+          evidenceForType.total += choices.length;
+          await Promise.allSettled(choices.map(async b => {
+            if (!current()) return;
+            checked++;
+            const text = await timed(b.url, {}, {type, channel: route.channel, tokenRef: b.tokenRef, signal, recovery: true, anonymous});
+            if (!current()) return;
+            const i = inspect(text, b.url), e = edge(text, b.url, i), now = Date.now();
+            if (i.hasContinuityMarkers) evidenceForType.marked++;
+            if (!cleanIndependent(text, b.url, i) || Number.isFinite(i.upcomingSeconds) && i.upcomingSeconds <= 3 || !Number.isFinite(e) || e < markedEdge - 6000 || Number.isFinite(priorEdge) && e < priorEdge - 2000 || optional && Number.isFinite(baseline) && e < baseline - 2000 || now - e > 12000 || e - now > 12000) return;
+            evidenceForType.clean = true;
+            good.push({v: {...b, type}, edge: e, at: now});
+          }));
+        };
+        await verify(list, reusedReserve);
+        // The same bounded recovery round can still acquire a fresh source
+        // if a retained reserve fails verification; it is never a requirement.
+        if (reusedReserve && !evidenceForType.clean && current() && Date.now() - now < directBackupBudget - 300) {
+          bump('reserveRecoveryRefreshes');
+          await verify(await getMaster(root, type, signal), false);
+        }
       })), directBackupBudget);
       if (current()) for (const [type, e] of evidence) {
         if (e.clean || e.total > 0 && e.marked === e.total) noteRetry(root, type, e.clean, optional ? 'pass-independent' : 'direct', e.total, false);

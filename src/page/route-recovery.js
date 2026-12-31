@@ -107,6 +107,7 @@ function createRouteTransition(base, next, overrides = {}) {
     routedAt: 0,
     backgroundHeld: false,
     backgroundPass: false,
+    reserveActive: false,
     foregroundRecoveryAt: 0,
     transportReady: false,
     transportFailureAt: null,

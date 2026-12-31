@@ -150,6 +150,10 @@ const report = (event, origin = 'page', at) => {
     if (!routeState.current) status = event;
     return;
   }
+  if (event?.reserveDiagnostic) {
+    if (event.channel === currentChannel()) debug('reserve-diagnostic', {channel: debugLog.alias(event.channel), id: event.id, kind: event.kind, reason: event.reason}, origin, 15000);
+    return;
+  }
   if (event?.reserveFallback && event.channel === currentChannel()) {
     debug('reserve-timeline-fallback', {channel: debugLog.alias(event.channel), reason: event.reason});
     return;

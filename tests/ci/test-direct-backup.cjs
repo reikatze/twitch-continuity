@@ -22,7 +22,7 @@ function fixture(nativePinned=true,overrides={},strict=false,config={}){
  class Clock extends Date{static now(){return now;}}
  const install=vm.runInNewContext('('+source+')',{URL,Response,AbortController,setTimeout,clearTimeout,Date:Clock,Promise});
  const route={id:5,channel:'test',nativePinned,playing:true,variant:anchor.url,master:anchor.singleMaster,tokenRef:anchor.tokenRef,type:nativePinned?'verified-native':'embed',label:'360p',nativeHeight:360,nativeResolution:anchor.resolution,nativeFps:anchor.fps,nativeCodecs:codec,nativeBandwidth:anchor.bandwidth,candidateHeight:360,nativeQualityVariants:choices,renditionChoices:choices,...overrides};
- const state={current:route},events=[],requests=[],log=[];body.set(independent.url,media());
+ const state={current:route},events=[],requests=[],log=[];if(config.reserves){state.reserveConfig={enabled:true,count:2,interval:30};state.expectedChannel='test';state.preparationEnabled=true;state.backgroundPolicy={channel:'test',routeId:route.id,at:now,hidden:false,pip:false,moving:true};}body.set(independent.url,media());
  const scope={location:{href:'https://www.twitch.tv/test'},MediaSource:{isTypeSupported:()=>true},fetch:async(u,opts)=>{
   u=String(u);requests.push([u,opts]);if(u.startsWith(ROOT))return new Response(new URL(u).searchParams.has('player_type')?independent.singleMaster:master);
   if(u.includes('gql.twitch.tv')){
@@ -47,6 +47,21 @@ async function setup(config={},context={}){
  return f;
 }
 (async()=>{
+ {
+  const f=await setup({reserves:true});await wait(30);
+  const before=f.requests.filter(([u])=>u.includes('gql.twitch.tv')).length;
+  assert.equal(before,2);
+  assert.equal((await f.scope.fetch(anchor.url)).status,409);
+  assert(f.event('direct-backup-ready').length);
+  assert.equal(f.requests.filter(([u])=>u.includes('gql.twitch.tv')).length,before,'fresh verified reserve avoids duplicate token acquisition');
+  const g=await setup({reserves:true});await wait(30);
+  g.body.set(independent.url,media(102,4000,true));
+  const prior=g.requests.filter(([u])=>u.includes('gql.twitch.tv')).length;
+  await g.scope.fetch(anchor.url);
+  assert(g.requests.filter(([u])=>u.includes('gql.twitch.tv')).length>prior,'marked reserve falls back to fresh acquisition');
+  assert(!g.event('direct-backup-ready').length);
+  console.log('PASS: retained independent catalogs reduce recovery acquisition while failed reserve verification permits a fresh source');
+ }
  {
   const f=await setup();assert.equal((await f.scope.fetch(anchor.url)).status,409);
   assert.equal(f.event('direct-backup-checking').length,1);

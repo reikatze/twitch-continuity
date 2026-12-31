@@ -69,7 +69,7 @@
       if (reserveConfig()) reserveOpening = startReserves(earlyChannel, requested.href);
       else prepareChannel(earlyChannel, requested.href);
     }
-    const reserveSerial = /\.m3u8$/i.test(path) && variants.has(key(requested.href)) ? ++reservePollSerial : reservePollSerial;
+    const reserveSerial = /\.m3u8$/i.test(path) && (requestedRendition || variants.has(key(requested.href))) ? ++reservePollSerial : reservePollSerial;
     const isPlaylist = /\.m3u8$/i.test(path), mediaRequest = /\.(?:ts|m4s|mp4|aac|m4a|cmfv|cmfa)$/i.test(path);
     const markTime = markedSegments.get(requested.href);
     const markedRequest = !!markTime && Date.now() - markTime < 180000;
@@ -130,7 +130,7 @@
         playbackSize = declaredBodySize(r, method);
       }
       if (!r.ok || !responsePlaylist) return r;
-      const s = await r.clone().text();
+      let s = await r.clone().text();
       if (playbackTracked && playbackSize === null) {
         playbackSize = utf8Bytes(s);
         playbackEstimated = true;
@@ -201,7 +201,8 @@
         return new Response(null, {status: 409, statusText: 'Unverified rendition session'});
       }
       if (anchorRoute && routeBound === anchorRoute.id && (member || (!catalogBinding || catalogBinding.entries.size <= 1) && key(u.href) === key(anchorRoute.variant))) {
-        const route = renditionView(anchorRoute, member), info = inspect(s, u.href);
+        const route = renditionView(anchorRoute, member);
+        let info = inspect(s, u.href), reserveResult = null, reserveFailure = false;
         tally(info);
         samplePlaylist(route.nativePinned ? 'verified-native' : 'independent', s, u.href, info, {
           channel: route.channel,
@@ -212,16 +213,57 @@
         });
         const bg = backgroundEvidence(route.channel, route.id);
         if (route.backgroundHeld && catalogBinding?.id === route.id) catalogBinding.recovering = false;
-        if (canPreserveMarked(anchorRoute, s, info)) {
+        const binding = catalogBinding, root = roots.get(route.channel);
+        const descriptor = member || routeDescriptor(route);
+        const reserveV = descriptor && root && descriptor.url === u.href ? {...descriptor, root} : null;
+        if (reserveConfig() && reserveV && binding?.id === route.id && !binding.recovering && !route.recovering && !route.backgroundHeld) {
+          // The existing catalog owns the player-visible URI and request order.
+          // Only the current exact rendition may receive rewritten media windows.
+          const currentTrack = reserveTrack;
+          if (requestOrder && requestOrder < binding.serial) {
+            if (currentTrack?.active && currentTrack.routeId === route.id) return new Response(null, {status: 409, statusText: 'Obsolete rendition request'});
+            return r;
+          }
+          if (currentTrack?.active && currentTrack.routeId === route.id && currentTrack.binding === binding && currentTrack.variant !== reserveV.url) {
+            reserveNotice(route.channel, route.id, 'route', 'Rendition changed during continuous timeline');
+            const p = freshPlaybackPolicy(route.channel, route.id);
+            if (p && !p.hidden && !p.pip && !p.intentionalPause && p.moving) await recoverCatalogRendition(anchorRoute, binding, member, 'Continuous timeline requires rendition revalidation');
+            return new Response(null, {status: 409, statusText: 'Rendition requires timeline revalidation'});
+          }
+          if (binding.active?.url === reserveV.url && reserveSerial === reservePollSerial) {
+            reserveResult = await tryReserveRoute(reserveV, s, info, init?.signal || input?.signal, reserveSerial, route, binding);
+            if (catalogBinding !== binding || routeState.current?.id !== route.id || binding.recovering || routeState.current.recovering || reserveSerial !== reservePollSerial || (init?.signal || input?.signal)?.aborted) return new Response(null, {status: 409, statusText: 'Obsolete rendition request'});
+            reserveFailure = !reserveResult && !!(reserveTrackMatches(reserveTrack, reserveV, route, binding) && reserveTrack.active);
+            if (reserveResult) {
+              s = reserveResult.text;
+              info = inspect(s, u.href);
+              // The effective playlist, not the upstream marked playlist, owns
+              // all media history, catalog alignment and playback progression.
+              if (binding.reserveSource !== (reserveResult.native ? null : reserveResult.source)) {
+                binding.reserveSource = reserveResult.native ? null : reserveResult.source;
+                if (!reserveResult.native) cancelNativeMonitorRound();
+                if (!reserveResult.native || currentTrack?.currentSource !== 'native') routeEvent(route, 'reserve-window', {kind: reserveResult.native ? 'original' : 'reserve', source: reserveResult.source, reason: reserveResult.native ? 'Original rendition restored' : 'Verified reserve playlist routed'});
+              }
+              r = playlistResponse(s, r);
+            }
+          }
+          if (info.hasContinuityMarkers && (!binding.active || binding.active.url === reserveV.url)) maintainReserves(reserveV);
+        }
+        if (!reserveResult && reserveTrack?.active && reserveTrack.routeId === route.id && reserveTrack.binding === binding) {
+          if (!reserveV || reserveTrack.variant !== reserveV.url) return new Response(null, {status: 409, statusText: 'Rendition requires timeline revalidation'});
+          reserveFailure = true;
+        }
+        if (!reserveFailure && canPreserveMarked(anchorRoute, s, info)) {
           if (beginBackgroundPass(route, member, requestOrder, info)) {
+            if (reserveTrack?.routeId === route.id) reserveTrack = null;
             observeQuietPlaylist(route, s, info, u.href);
             probeAfterPiP(anchorRoute, member, info, edge(s, u.href, info), s);
           }
           return r;
         }
         if (catalogBinding?.id === route.id && catalogBinding.recovering) return new Response(null, {status: 409, statusText: 'Rendition recovery in progress'});
-        if (standbyBusy === route.id && !standbyOptional || route.recovering) return r;
-        if (cleanIndependent(s, u.href, info) && !(catalogBinding?.entries.size > 1 && Number.isFinite(info.upcomingSeconds) && info.upcomingSeconds <= 2 && !passEvidence(anchorRoute) && !route.backgroundHeld)) {
+        if (standbyBusy === route.id && !standbyOptional || route.recovering) return reserveFailure ? new Response(null, {status: 409, statusText: 'Awaiting verified continuation'}) : r;
+        if (!reserveFailure && cleanIndependent(s, u.href, info) && !(catalogBinding?.entries.size > 1 && Number.isFinite(info.upcomingSeconds) && info.upcomingSeconds <= 2 && !passEvidence(anchorRoute) && !route.backgroundHeld)) {
           if (!member || !requestOrder || catalogBinding?.serial <= requestOrder) endBackgroundPass(route);
           if (member && catalogBinding?.id === route.id) {
             const order = requestOrder || ++mediaSerial;
@@ -250,6 +292,10 @@
               } else routeEvent(route, 'rendition-requested', {qualityHeight: height(member), fps: Number(member.fps) || 0, reason: 'First requested verified rendition'});
             }
           }
+          if (reserveV && reserveConfig() && binding?.id === route.id && binding.active?.url === reserveV.url) {
+            if (!reserveResult && reserveSerial === reservePollSerial) observeReserveNative(reserveV, s, info, route, binding);
+            maintainReserves(reserveV);
+          }
           observeQuietPlaylist(route, s, info, u.href);
           if (route.nativePinned) clearRetry(roots.get(route.channel));
           prepareUpcoming({
@@ -258,13 +304,33 @@
             kind: route.nativePinned ? 'verified-native' : 'independent'
           }, info);
           const progress = observeRoutedProgress(route, s, info);
-          if (progress.stagnant) {
+          if (reserveResult && !reserveResult.native) {
+            // Do not launch native-return/quality resets while a verified
+            // reserve is supplying this exact player-visible rendition.
+            routeEvent(route, 'playing');
+          } else if (progress.stagnant) {
             if (route.nativePinned && !route.backgroundHeld) void recoverStagnantNative(route, progress).catch (() => {}); else void checkNative(route, s, false, true);
           } else {
             routeEvent(route, 'playing');
             void checkNative(route, s);
           }
         } else {
+          if (reserveFailure) {
+            const p = freshPlaybackPolicy(route.channel, route.id);
+            if (!p || p.intentionalPause || route.backgroundHeld || (p.hidden || p.pip) && p.moving) return new Response(null, {status: 409, statusText: 'Awaiting verified continuation'});
+            if (p.hidden || p.pip) {
+              if (reserveTrack && !reserveTrack.restartReported) {
+                reserveTrack.restartReported = true;
+                routeEvent(route, 'reserve-window', {kind: 'failed', reason: 'Verified reserve timeline unavailable'});
+                routeEvent(route, 'failed', {reason: 'Continuous timeline unavailable; playback no longer advancing'});
+              }
+              return new Response(null, {status: 409, statusText: 'Awaiting verified continuation'});
+            }
+            if (binding?.reserveSource) {
+              binding.reserveSource = null;
+              routeEvent(route, 'reserve-window', {kind: 'failed', reason: 'Verified reserve timeline unavailable'});
+            }
+          }
           resumeNativeReturnMonitoring(route, 'Routed media no longer verified');
           if (quietTimeline?.id === route.id) invalidateQuietTimeline(quietTimeline, 'Routed media no longer verified');
           recordRoutedLoss(route, info);
@@ -280,13 +346,14 @@
             routedProgress = null;
           }
           if (!route.nativePinned && info.hasContinuityMarkers) {
-            if (await recoverStandby(route, info)) return r;
+            if (await recoverStandby(route, info)) return reserveFailure ? new Response(null, {status: 409, statusText: 'Awaiting verified continuation'}) : r;
           }
           routeEvent(route, 'failed', {
             reason: info.hasContinuityMarkers ? (route.nativePinned ? 'Verified native gained Continuity markers' : 'Backup gained Continuity markers') : Number.isFinite(info.upcomingSeconds) && info.upcomingSeconds <= 2 ? 'Routed rendition marker imminent' : 'Routed playlist became invalid',
             \u0070\u0072\u0065Roll: info.roll ? info.roll === '\x70\x72\x65\x2d\x72\x6f\x6c\x6c' : undefined,
             roll: info.roll
           });
+          if (reserveFailure) return new Response(null, {status: 409, statusText: 'Unverified continuous timeline'});
         }
         return r;
       }

@@ -251,8 +251,8 @@ function confirmRoutePlayback(kind, route, data) {
   const newlyConfirmed = !current.playbackConfirmed;
   current.playbackConfirmed = true;
   if (!current.backgroundPass && !current.backgroundHeld) {
-    status = current.nativePinned ? 'Verified native playback' : 'Verified clean backup playback';
-    routePhase = (current.nativePinned ? 'Verified native live: ' : 'Independent backup: ') + current.label;
+    status = current.reserveActive ? 'Verified reserve playlist' : current.nativePinned ? 'Verified native playback' : 'Verified clean backup playback';
+    routePhase = current.reserveActive ? 'Verified reserve playlist; monitoring playback' : (current.nativePinned ? 'Verified native live: ' : 'Independent backup: ') + current.label;
   }
   const qualityPublished = confirmQualityPlayback(kind, current, data);
   if (newlyConfirmed) {

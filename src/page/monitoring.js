@@ -346,7 +346,7 @@ function monitorTick(cadence, source = 'timer', gap = null) {
     const stableRoute = !route || route.channel === channel && route.playing && !route.recovering && !route.stagnant && !route.qualitySwitch && !route.qualityRestoring && !route.staleSwitch && !route.backgroundHeld && !route.backgroundPass && !route.foregroundRecoveryAt;
     const healthyPlayback = !!(!gap && sameVideo && active && !v.paused && !underflow && !renderStarved && channel && v.readyState >= 3 && progressed && !start && !shielded && !audioSnapshot && !returningChannel && stableRoute);
     const healthyBase = healthyPlayback && (!route || route.nativePinned) && playbackState.get(channel)?.kind === 'clean';
-    const healthyBackup = healthyPlayback && !!route && !route.nativePinned && route.playbackConfirmed && playbackState.get(channel)?.kind === 'backup';
+    const healthyBackup = healthyPlayback && !!route && (!route.nativePinned || route.reserveActive) && route.playbackConfirmed && playbackState.get(channel)?.kind === 'backup';
     const diagnosticsSafe = !route || route.playbackConfirmed && !route.backgroundHeld && !route.backgroundPass && !route.foregroundRecoveryAt;
     try {
       observePlayback(v, channel, now, quality, underflow, context, displayed, !!(cadence === 500 && healthyBase && !logNoProgress && diagnosticsSafe));

@@ -144,18 +144,20 @@ function createStableMonitorPolicy() {
 
 function createTransportTimeoutPolicy() {
   let state = null;
-  const check = (route, v, now, lastTransport, wall, underflow) => {
-    if (!route || wall - lastTransport <= 15000 || route.playing && v?.paused && !underflow || v?.seeking || v?.ended) {
+  const check = (route, v, now, lastTransport, wall, underflow, earlyEligible = false) => {
+    const early = !!((wall - lastTransport <= 15000 || state?.early && state.id === route?.id && state.transport === lastTransport) && earlyEligible && underflow && route?.nativePinned && route.playing && Number.isFinite(route.transportFailureAt) && route.transportFailureAt >= lastTransport && wall >= route.transportFailureAt && wall - route.transportFailureAt <= 10000);
+    if (!route || !early && wall - lastTransport <= 15000 || route.playing && v?.paused && !underflow || v?.seeking || v?.ended) {
       state = null;
       return false;
     }
     const time = v?.currentTime;
-    if (!state || state.id !== route.id || state.video !== v || state.transport !== lastTransport || Number.isFinite(time) && Number.isFinite(state.time) && Math.abs(time - state.time) >= 0.04) {
+    if (!state || state.id !== route.id || state.video !== v || state.transport !== lastTransport || state.early !== early || Number.isFinite(time) && Number.isFinite(state.time) && Math.abs(time - state.time) >= 0.04) {
       state = {
         id: route.id,
         video: v,
         time,
         transport: lastTransport,
+        early,
         at: now,
         lastAt: now,
         observed: 1
@@ -171,6 +173,7 @@ function createTransportTimeoutPolicy() {
   check.rebase = () => {
     state = null;
   };
+  check.accelerated = () => !!state?.early;
   return check;
 }
 const transportTimedOut = createTransportTimeoutPolicy();
@@ -245,7 +248,15 @@ function monitorTick(cadence, source = 'timer', gap = null) {
     if (gap) rebaseMonitorObservations(now, v, channel, context, gap);
     const diagnosticSampleRouteId = routeState.current?.id ?? null;
     if (typeof sampleDiagnosticPause === 'function') sampleDiagnosticPause(v, channel, now);
-    if (!gap && !routeState.current?.backgroundHeld && !routeState.current?.foregroundRecoveryAt && transportTimedOut(routeState.current, v, now, routeSince, Date.now(), bufferTracker.active(v, channel))) endRoute('Backup media timed out; returning to native', false);
+    if (!gap && !routeState.current?.backgroundHeld && !routeState.current?.foregroundRecoveryAt) {
+      const transportRoute = routeState.current, wall = Date.now(), underflow = bufferTracker.active(v, channel);
+      const early = !!(AUTO_RECOVERY && transportRoute?.nativePinned && !transportRoute.backgroundPass && !transportRoute.recovering && !context.hidden && !context.pip && !shielded && underflow && bufferTracker.canSwitch(v, channel, now, bufferedAhead(v)));
+      if (transportTimedOut(transportRoute, v, now, routeSince, wall, underflow, early)) {
+        const accelerated = transportTimedOut.accelerated();
+        if (accelerated) performanceTotals.transportFailureRecoveries++;
+        endRoute(accelerated ? 'Confirmed transport failure; returning to native' : 'Backup media timed out; returning to native', false);
+      }
+    }
     if (!gap && returningChannel && Date.now() - routeSince > 20000) {
       routePhase = 'Return not verified; reload channel if needed';
       returningChannel = '';

@@ -24,7 +24,7 @@
         method: 'POST',
         headers,
         body: JSON.stringify({query, variables: {login: root.channel, playerType, platform}})
-      }, {type, channel: root.channel, signal, recovery}));
+      }, {type, channel: root.channel, signal, recovery, anonymous: root.reserve === true}));
       token = payload.data?.streamPlaybackAccessToken;
       if (!token?.value || !token?.signature) {
         const denied = explicitGraphQLRejection(payload);
@@ -52,7 +52,7 @@
             persistedQuery: {version: 1, sha256Hash: 'ed230aa1e33e07eebb8928504583da78a5173989fadfb1ac94be06a04f3cdbe9'}
           }
         };
-        payload = JSON.parse(await timed('https://gql.twitch.tv/gql', {method: 'POST', headers, body: JSON.stringify(persisted)}, {type, channel: root.channel, signal, recovery}));
+        payload = JSON.parse(await timed('https://gql.twitch.tv/gql', {method: 'POST', headers, body: JSON.stringify(persisted)}, {type, channel: root.channel, signal, recovery, anonymous: root.reserve === true}));
         token = payload.data?.streamPlaybackAccessToken;
         if (!token?.value || !token?.signature) {
           const denied = explicitGraphQLRejection(payload);
@@ -85,7 +85,8 @@
         channel: root.channel,
         tokenRef,
         signal,
-        recovery
+        recovery,
+        anonymous: root.reserve === true
       });
       if (signal?.aborted) return[];
       const{list, plan} = readMaster(raw, u.href, !!routeState);

@@ -6,6 +6,19 @@
   }
 
   let lossSearchBurst = null, sweepSerial = 0;
+  const discoveryOwners = new Map();
+
+  function retainedLossSearchAllowed(channel, now = Date.now()) {
+    const loss = routeState?.recoverySearch;
+    if (!loss || loss.channel !== channel || now >= (loss.queuedUntil || 0)) return true;
+    const policy = freshPlaybackPolicy(channel, null);
+    return !!(loss.alternativeQueued === false && Number.isFinite(loss.resetReturnedAt) && now >= loss.at && now < loss.until &&
+      (lossSearchBurst?.id !== loss.id || lossSearchBurst.count < 3) && policy && !policy.hidden && !policy.pip && !policy.intentionalPause);
+  }
+
+  function distinctLossSource(loss, type, tokenRef) {
+    return !!(loss && type !== loss.type && tokenRef && tokenRef !== loss.tokenRef);
+  }
 
   function useLossSearchBurst(channel, now) {
     const recovery = routeState?.recoverySearch;
@@ -13,6 +26,7 @@
     if (lossSearchBurst?.id !== recovery.id) lossSearchBurst = {id: recovery.id, count: 0};
     if (lossSearchBurst.count >= 3) return false;
     lossSearchBurst.count++;
+    lossSearchBurst.nextAt = now + 2000;
     bump('lossPrioritySweeps');
     return true;
   }
@@ -20,10 +34,16 @@
   async function discover(v, s, st, idleJob = null) {
     if (!routeState) return null;
     const epoch = st.epoch;
-    if (routeState?.recoverySearch?.channel === v.root.channel && Date.now() < (routeState.recoverySearch.queuedUntil || 0)) return null;
-    if (Date.now() < st.next) return null;
+    if (!retainedLossSearchAllowed(v.root.channel) || activeRoute()) return null;
+    if (discoveryOwners.has(v.root.channel)) {
+      bump('concurrentDiscoverySkipped');
+      return null;
+    }
+    const recovery = routeState.recoverySearch;
+    if (Date.now() < st.next || recovery?.channel === v.root.channel && lossSearchBurst?.id === recovery.id && Date.now() < (lossSearchBurst.nextAt || 0)) return null;
     const round = st.attempts++, began = Date.now();
     const lossPriority = useLossSearchBurst(v.root.channel, began);
+    const loss = lossPriority ? routeState.recoverySearch : null;
     const originalInfo = inspect(s, v.url);
     const markerShape = [originalInfo.roll, originalInfo.marked.length === originalInfo.segments.length ? 'all' : originalInfo.marked.length ? 'mixed' : 'unresolved'].join('|');
     const changed = st.markerShape != null && st.markerShape !== markerShape;
@@ -41,6 +61,7 @@
     st.next = began + interval;
     const sweepId = ++sweepSerial;
     let sweepCompleted = false;
+    discoveryOwners.set(v.root.channel, sweepId);
     try {
       report({
         sweepStarted: 1,
@@ -68,7 +89,7 @@
         }
       }
       {
-        const order = retryOrder(v.root, pools.map(pool => pool.type));
+        const order = retryOrder(v.root, pools.map(pool => pool.type)).sort((a, b) => Number(a === loss?.type) - Number(b === loss?.type));
         pools.sort((a, b) => order.indexOf(a.type) - order.indexOf(b.type));
         const selected = quick && !reduced ? chooseQuick(v.root, order) : order[0];
         publishRetryPriority(v.root, order, quick ? 'preferred' : 'full', selected, true);
@@ -150,7 +171,11 @@
             };
             if (!stop) cleanAlternatives.push(item);
             const freshness = o => Number.isFinite(o.freshness) ? o.freshness : -Infinity;
-            if (!delayed || freshness(item) > freshness(delayed) || freshness(item) === freshness(delayed) && rank(item, delayed) < 0) delayed = item;
+            const previousEdge = delayed && freshness(delayed), nextEdge = freshness(item);
+            const comparable = delayed && (nextEdge === previousEdge || Math.abs(nextEdge - previousEdge) <= 2000);
+            const distinct = distinctLossSource(loss, item.v.type, item.v.tokenRef);
+            const previousDistinct = delayed && distinctLossSource(loss, delayed.v.type, delayed.v.tokenRef);
+            if (!delayed || (comparable && distinct !== previousDistinct ? distinct : nextEdge > previousEdge || nextEdge === previousEdge && rank(item, delayed) < 0)) delayed = item;
             outcome(type, b, 'Clean independent source; ' + (aligned.reason || 'aligned, fresh player required'));
             giveFirst(item);
           } else {
@@ -262,7 +287,8 @@
           selected: delayed ? 'Independent' : 'None'
         });
       }
-      if (delayed && st.epoch === epoch && !backgroundSuppressNative(v.root.channel)) {
+      if (delayed && st.epoch === epoch && !activeRoute() && !backgroundSuppressNative(v.root.channel) && (!loss || routeState.recoverySearch?.id === loss.id)) {
+        if (distinctLossSource(loss, delayed.v.type, delayed.v.tokenRef)) bump('lossAlternativeCandidates');
         const standbys = standbyList(cleanAlternatives, delayed);
         report({
           routeCandidate: true,
@@ -292,6 +318,7 @@
       }
       return null;
     } finally {
+      if (discoveryOwners.get(v.root.channel) === sweepId) discoveryOwners.delete(v.root.channel);
       if (!sweepCompleted) report({sweepCancelled: true, sweepId, channel: v.root.channel});
     }
   }

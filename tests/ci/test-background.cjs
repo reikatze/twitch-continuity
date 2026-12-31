@@ -92,6 +92,27 @@ function routeFixture(hidden){
  check.rebase();assert(!check(r,v,120000,1,120000,false),'resume after suspension starts fresh evidence');
  v.paused=true;assert(!check(r,v,140000,1,140000,false));assert(!check(r,v,150000,1,150000,false));
  console.log('PASS: transport timeouts require repeated recent no-progress samples, respect deliberate pauses, and rebase after suspension');
+ const early=makeTransport(),native={id:7,playing:true,nativePinned:true,transportFailureAt:5000},video={currentTime:50,paused:true,seeking:false,ended:false};
+ assert(!early(native,video,5000,1000,5000,true,true));
+ assert(!early(native,video,6000,1000,6000,true,true));
+ assert(early(native,video,7000,1000,7000,true,true));
+ early.rebase();assert(!early(native,video,8000,1000,8000,true,false),'background or PiP uses existing timeout');
+ assert(!early(native,video,8000,1000,8000,false,true),'deliberate pause cannot trigger early recovery');
+ assert(!early({...native,transportFailureAt:500},video,8000,1000,8000,true,true),'obsolete failure cannot trigger recovery');
+ const transition=makeTransport(),later={...native,transportFailureAt:14500};
+ assert(!transition(later,video,14500,0,14500,true,true));
+ assert(!transition(later,video,15000,0,15000,true,true));
+ assert(!transition(later,video,16500,0,16500,true,false),'foreground early evidence cannot carry into background timeout');
+ assert(!transition(later,video,17500,0,17500,true,false));
+ assert(transition(later,video,18500,0,18500,true,false));
+ const ordinary=makeTransport();
+ assert(!ordinary(later,video,16000,0,16000,true,false));
+ assert(!ordinary(later,video,17000,0,17000,true,true));
+ assert(ordinary(later,video,18000,0,18000,true,true),'late failure must not restart normal timeout evidence');
+ assert(!ordinary.accelerated());
+ early.rebase();assert(!early(native,video,8000,1000,8000,true,true));
+ video.currentTime+=1;assert(!early(native,video,9000,1000,9000,true,true));
+ console.log('PASS: confirmed native transport failure accelerates only fresh foreground underflow observations');
 }
 {
  // Replay the recorded 0.9.902 background startup stall. Earlier routed

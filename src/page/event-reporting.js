@@ -150,6 +150,10 @@ const report = (event, origin = 'page', at) => {
     if (!routeState.current) status = event;
     return;
   }
+  if (event?.reserveFallback && event.channel === currentChannel()) {
+    debug('reserve-timeline-fallback', {channel: debugLog.alias(event.channel), reason: event.reason});
+    return;
+  }
   if (!event || typeof event.status !== 'string') return;
   if (event.channel && event.channel.toLowerCase() !== currentChannel()) return;
   if (routeState.current?.channel === currentChannel()) return;
@@ -167,7 +171,10 @@ const report = (event, origin = 'page', at) => {
     }
     const \u0070\u0072\u0065Roll = typeof event.\u0070\u0072\u0065Roll === 'boolean' ? event.\u0070\u0072\u0065Roll : !!(event.playback === 'native-continuity' && old?.kind === 'native-continuity' && old.\u0070\u0072\u0065Roll);
     const backgroundPass = event.playback === 'native-continuity' && event.backgroundPass === true;
-    playbackState.set(channel, {kind: event.playback, at: Date.now(), \u0070\u0072\u0065Roll, backgroundPass});
+    if (event.reserve && old?.kind !== 'backup') trackContinuity('continuity-event', {hidden: actualDocumentHidden()}, channel);
+    if (event.reserve) routePhase = 'Verified reserve playlist; awaiting playback evidence';
+    else if (old?.reserve && event.playback === 'clean') routePhase = 'Native live playlist verified';
+    playbackState.set(channel, {kind: event.playback, reserve: event.reserve === true, at: Date.now(), \u0070\u0072\u0065Roll, backgroundPass});
     if (!!old?.backgroundPass !== backgroundPass && typeof backgroundGate !== 'undefined') backgroundGate.broadcast(true);
     if (event.playback === 'native-continuity') idleSearchOwner = {channel, origin};
     if (typeof idleSearchCoordinator !== 'undefined') idleSearchCoordinator.stop('Player playlist activity resumed');

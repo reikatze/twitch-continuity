@@ -110,7 +110,7 @@ function observePlayback(v, channel, now, quality = readVideoQuality(v), underfl
   if (stalled !== logNoProgress) {
     logNoProgress = stalled;
     sample.stall = stalled;
-    debug(stalled ? 'no-playback-progress' : 'playback-progress-resumed', {...withAhead(), elapsed: Math.round(now - logProgressAt)});
+    debug(stalled ? 'no-playback-progress' : progressed && !v?.paused && !v?.seeking && !v?.ended ? 'playback-progress-resumed' : 'playback-observation-ended', {...withAhead(), elapsed: Math.round(now - logProgressAt)});
   }
   const key = [
     sample.video,

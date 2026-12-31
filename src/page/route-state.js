@@ -1,6 +1,6 @@
 const MIN_FALLBACK_HEIGHT = configurableOptions.active.minFallbackHeight;
 const ALLOW_INDEPENDENT_BACKUP = configurableOptions.active.independentBackup;
-const routeState = {current: null, recoverySearch: null, preparationEnabled: true, expectedChannel: typeof exceptionChannel === 'function' ? exceptionChannel() : ''};
+const routeState = {current: null, recoverySearch: null, preparationEnabled: true, reserveConfig: {enabled: configurableOptions.active.persistentReserveSessions === true, count: configurableOptions.active.reserveSessionCount, interval: configurableOptions.active.reserveRefreshSeconds}, expectedChannel: typeof exceptionChannel === 'function' ? exceptionChannel() : ''};
 let routeId = 0, routePhase = 'Ready', routeSince = 0, delaySwitches = 0, liveReturns = 0, routeCooldown = 0, returningChannel = '';
 const routedWorkers = new Set(), workerOrigins = new Map(), nativeReturnHold = new Map();
 let idleSearchOwner = null, routedIdleOwner = null;
@@ -11,6 +11,7 @@ function createCooldownCandidateQueue({
   cancelTimer = clearTimeout,
   deadline,
   acceptDue = () => false,
+  priority = () => false,
   block,
   verify,
   ready,
@@ -40,6 +41,7 @@ function createCooldownCandidateQueue({
     if (!validAge(old)) return true;
     if (next.variant === old.variant && next.tokenRef === old.tokenRef && next.verifiedAt <= old.verifiedAt) return false;
     if (Number.isFinite(next.verifiedEdge) && Number.isFinite(old.verifiedEdge) && Math.abs(next.verifiedEdge - old.verifiedEdge) > 2000) return next.verifiedEdge > old.verifiedEdge;
+    if (priority(next) !== priority(old)) return priority(next);
     if (next.verifiedAt - old.verifiedAt >= 3000) return true;
     if (old.verifiedAt - next.verifiedAt >= 3000) return false;
     return(next.candidateHeight || 0) > (old.candidateHeight || 0) || (next.candidateHeight || 0) === (old.candidateHeight || 0) && ((next.candidateFps || 0) > (old.candidateFps || 0) || (next.candidateFps || 0) === (old.candidateFps || 0) && next.verifiedAt >= old.verifiedAt);
@@ -144,6 +146,7 @@ function earlyRecoveryEligible(candidate) {
 const cooldownQueue = createCooldownCandidateQueue({
   deadline: candidate => earlyRecoveryEligible(candidate) ? Math.min(routeCooldown, routeState.recoverySearch.at + 3000) : routeCooldown,
   acceptDue: candidate => Date.now() < routeCooldown && earlyRecoveryEligible(candidate),
+  priority: earlyRecoveryEligible,
   block: cooldownBlock,
   verify: (candidate, signal) => routeState.reverifyCooldownCandidate?.(candidate, signal),
   ready: candidate => requestDelayed({...candidate, acceleratedRecovery: Date.now() < routeCooldown && earlyRecoveryEligible(candidate)}),
@@ -161,6 +164,7 @@ const cooldownQueue = createCooldownCandidateQueue({
     if (loss?.channel === candidate.channel) {
       const retained = ['queued', 'updated', 'recheck'].includes(kind);
       loss.queuedUntil = retained ? Math.min(routeCooldown + 2000, candidate.verifiedAt + 20000) : 0;
+      loss.alternativeQueued = retained && candidate.type !== loss.type && !!candidate.tokenRef && candidate.tokenRef !== loss.tokenRef;
       publishRoute();
     }
     if (typeof trackContinuity === 'function' && (kind === 'queued' || ['verified', 'rejected', 'cancelled'].includes(kind))) trackContinuity(kind === 'queued' ? 'cooldown-start' : 'cooldown-end', {}, candidate.channel);

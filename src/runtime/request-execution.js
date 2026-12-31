@@ -44,7 +44,7 @@
       });
       return subscribeSearch(entry, context.signal);
     }
-    const id = JSON.stringify([url, context.channel, context.type, context.tokenRef, activeRoute()?.id ?? null]);
+    const id = JSON.stringify([url, context.channel, context.type, context.tokenRef, !!context.anonymous, activeRoute()?.id ?? null]);
     const existing = inflightSearch.get(id), now = Date.now();
     if (existing && !existing.controller.signal.aborted && now - existing.at >= 0 && now - existing.at <= 100) {
       bump('networkShared');
@@ -74,7 +74,7 @@
     let result = 'OK', size = null, estimated = false, rejected = false;
     if (typeof opts.body === 'string') bump('continuitySentBytes', utf8Bytes(opts.body));
     try {
-      const r = await native(url, {...opts, cache: 'no-store', signal: c.signal});
+      const r = await native(url, {...opts, ...(context.anonymous ? {credentials: 'omit'} : {}), cache: 'no-store', signal: c.signal});
       size = declaredBodySize(r, String(opts.method || 'GET').toUpperCase());
       if (!r.ok) {
         if (rejectionCodes.has(r.status)) {

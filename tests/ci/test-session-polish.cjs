@@ -11,7 +11,7 @@ function fixture(){
  let now=start,serial=0;const timers=new Map(),events=[],requests=[],responses=new Map(),routeState={current:null},log={mode:'adaptive'};
  class Clock extends Date{static now(){return now;}}
  const scope={location:{href:'https://www.twitch.tv/test'},MediaSource:{isTypeSupported:()=>true},fetch:async(u,opts)=>{u=String(u);requests.push([u,opts]);return responses.has(u)?await responses.get(u)(opts):new Response(media());}};
- const install=vm.runInNewContext('('+expose('register,readMaster,sourceGroup,nativeDescriptor,prepareNativeMonitors,verifiedCatalog,ensureBrowserSupport,variants,key,inspect,rememberActualMedia,newQuietTimeline,observeQuietPlaylist,nativePlaybackReport,bump,perfDelta')+')',{URL,Response,AbortController,Promise,Date:Clock,setTimeout:(fn,ms)=>{const id=++serial;timers.set(id,{fn,at:now+ms});return id;},clearTimeout:id=>timers.delete(id)});
+ const install=vm.runInNewContext('('+expose('register,readMaster,sourceGroup,nativeDescriptor,prepareNativeMonitors,verifiedCatalog,ensureBrowserSupport,variants,key,inspect,rememberActualMedia,newQuietTimeline,observeQuietPlaylist,nativePlaybackReport,bump,perfDelta,bindForTest:(route,d)=>{routeBound=route.id;bindCatalog(route,{list:[d],reason:"fixture"});catalogBinding.active=d;}')+')',{URL,Response,AbortController,Promise,Date:Clock,setTimeout:(fn,ms)=>{const id=++serial;timers.set(id,{fn,at:now+ms});return id;},clearTimeout:id=>timers.delete(id)});
  const api=install(scope,e=>events.push(e),144,null,false,true,routeState,true,log);
  return {api,scope,routeState,log,events,requests,responses,timers,advance:n=>now+=n,now:()=>now,runTimers(){for(const [id,t] of [...timers])if(t.at<=now){timers.delete(id);t.fn();}}};
 }
@@ -71,6 +71,34 @@ function fixture(){
   resolve(new Response('media'));await prior;
   assert.match(timeline().at(-1).reason,/in-flight prior playback generation/);
   console.log('PASS: bodyless requests do not disrupt mapping; URL variants, prior-generation media and extensionless media fail closed with sanitized reasons');
+  const sixth={...route,id:6};f.routeState.current=sixth;api.newQuietTimeline(sixth);
+  let reject;f.responses.set(base+'unmapped.ts',()=>new Promise((r,j)=>reject=j));
+  const unknown=f.scope.fetch(base+'unmapped.ts');
+  assert.equal(timeline().at(-1).kind,'marked-request');assert.equal(timeline().at(-1).markedInflight,1);
+  reject(new Error('Network error'));await assert.rejects(unknown);
+  assert.equal(timeline().at(-1).markedInflight,0);assert(!timeline().some(e=>e.id===6&&e.kind==='invalid'));
+  let settle;f.responses.set(base+'600.ts',()=>new Promise(r=>settle=r));
+  const late=f.scope.fetch(base+'600.ts');api.observeQuietPlaylist(sixth,media(600,1000000),api.inspect(media(600,1000000),sixth.variant));
+  settle(new Response('media'));await late;
+  assert(timeline().some(e=>e.id===6&&e.kind==='anchor'));assert(timeline().some(e=>e.id===6&&e.kind==='delivery'));assert(!timeline().some(e=>e.id===6&&e.kind==='invalid'));
+  assert.equal(api.perfDelta.startupMediaMappingsRecovered,1);assert.equal(api.perfDelta.unmappedMediaFailuresIgnored,1);
+  console.log('PASS: failed unknown media release holds without invalidation; exact unambiguous startup mapping recovers on delivery');
+ }
+ {
+  const f=fixture(),{api,routeState}=f,variant=base+'active.m3u8',route={id:16,channel:'test',nativePinned:true,playing:true,variant,type:'verified-native',tokenRef:'token-X'};
+  routeState.current=route;api.bindForTest(route,{url:variant,resolution:'640x360',codecs:codec});
+  const failed=new Error('Network error');f.responses.set(variant,()=>Promise.reject(failed));
+  await assert.rejects(f.scope.fetch(variant),e=>e===failed);
+  assert(f.events.some(e=>e.routeEvent==='transport-failed'&&e.id===16));
+  const before=f.events.filter(e=>e.routeEvent==='transport-failed').length;
+  const aborted=Object.assign(new Error('Aborted'),{name:'AbortError'});
+  f.responses.set(variant,()=>Promise.reject(aborted));await assert.rejects(f.scope.fetch(variant));
+  f.responses.set(variant+'?changed=1',()=>Promise.reject(failed));await assert.rejects(f.scope.fetch(variant+'?changed=1'));
+  assert.equal(f.events.filter(e=>e.routeEvent==='transport-failed').length,before);
+  let reject;f.responses.set(variant,()=>new Promise((r,j)=>reject=j));const obsolete=f.scope.fetch(variant);
+  routeState.current={...route,id:17};reject(failed);await assert.rejects(obsolete);
+  assert.equal(f.events.filter(e=>e.routeEvent==='transport-failed').length,before);
+  console.log('PASS: current exact active native playlist failure reaches page; abort, URL change and obsolete requests cannot accelerate recovery');
  }
  {
   const f=fixture(),{api,log,routeState}=f;

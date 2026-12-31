@@ -1,5 +1,5 @@
 {
-  "version": "1.2.2",
+  "version": "1.3.0",
   "engine": [
     "runtime/performance-diagnostics.js",
     "runtime/network-cache.js",
@@ -22,6 +22,7 @@
     "runtime/session-preparation.js",
     "runtime/source-discovery.js",
     "runtime/idle-search.js",
+    "runtime/reserve-sessions.js",
     "runtime/fetch-interception.js"
   ],
   "page": [

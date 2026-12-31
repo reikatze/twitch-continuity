@@ -61,7 +61,7 @@ function workerBootstrap(source) {
     channel: engineLogState.channel,
     routeId: engineLogState.routeId
   };
-  return'const __tcRoute={preparationEnabled:true,publishPeerMedia:item=>self.postMessage({__continuityPeerMedia:item}),expectedChannel:' + JSON.stringify(routeState.expectedChannel || '') + ',current:' + JSON.stringify(routeState.current) + ',recoverySearch:' + JSON.stringify(routeState.recoverySearch || null) + ',backgroundPolicy:' + JSON.stringify(routeState.backgroundPolicy || null) + '};const __tcLog=' + JSON.stringify(log) + ';' + workerStaticSource + 'importScripts(' + JSON.stringify(source) + ');';
+  return'const __tcRoute={preparationEnabled:true,reserveConfig:' + JSON.stringify(routeState.reserveConfig || null) + ',publishPeerMedia:item=>self.postMessage({__continuityPeerMedia:item}),expectedChannel:' + JSON.stringify(routeState.expectedChannel || '') + ',current:' + JSON.stringify(routeState.current) + ',recoverySearch:' + JSON.stringify(routeState.recoverySearch || null) + ',backgroundPolicy:' + JSON.stringify(routeState.backgroundPolicy || null) + '};const __tcLog=' + JSON.stringify(log) + ';' + workerStaticSource + 'importScripts(' + JSON.stringify(source) + ');';
 }
 let performanceFlushId = 0;
 const performanceFlushPending = new Map();

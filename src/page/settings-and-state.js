@@ -14,6 +14,9 @@ function createConfigurableOptions(storage) {
   const defaults = Object.freeze({
     minFallbackHeight: 144,
     independentBackup: true,
+    persistentReserveSessions: true,
+    reserveSessionCount: 2,
+    reserveRefreshSeconds: 30,
     quietFallback: true,
     blockEndpoint: true,
     strictSegments: false,
@@ -23,7 +26,7 @@ function createConfigurableOptions(storage) {
     loggingMode: 'adaptive'
   });
   const heights = [0, 144, 160, 360, 480, 720], modes = ['minimal', 'adaptive', 'verbose'];
-  const valid = (name, value) => Object.hasOwn(defaults, name) && (name === 'minFallbackHeight' ? heights.includes(value) : name === 'loggingMode' ? modes.includes(value) : typeof value === 'boolean');
+  const valid = (name, value) => Object.hasOwn(defaults, name) && (name === 'minFallbackHeight' ? heights.includes(value) : name === 'loggingMode' ? modes.includes(value) : name === 'reserveSessionCount' ? [1, 2].includes(value) : name === 'reserveRefreshSeconds' ? [30, 60].includes(value) : typeof value === 'boolean');
   let saved = {...defaults};
   try {
     const data = JSON.parse(storage?.getItem(key) || 'null');

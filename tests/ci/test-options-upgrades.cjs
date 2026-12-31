@@ -8,6 +8,11 @@ const factory=vm.runInNewContext('('+cut('function createConfigurableOptions(', 
  const key='twitch-continuity-options-v1';
  map.set(key,JSON.stringify({minFallbackHeight:480,strictSegments:'true',autoRecovery:false,loggingMode:'bogus',unknown:'private'}));
  const cfg=factory(store);
+ assert.equal(cfg.active.persistentReserveSessions,true);assert.equal(cfg.active.reserveSessionCount,2);assert.equal(cfg.active.reserveRefreshSeconds,30);
+ assert(!cfg.set('reserveSessionCount',3));assert(!cfg.set('reserveRefreshSeconds',15));assert(!cfg.set('persistentReserveSessions','false'));
+ assert(cfg.set('persistentReserveSessions',false));assert(cfg.set('reserveSessionCount',1));assert(cfg.set('reserveRefreshSeconds',60));
+ assert.equal(factory(store).active.persistentReserveSessions,false);assert.equal(factory(store).active.reserveSessionCount,1);assert.equal(factory(store).active.reserveRefreshSeconds,60);
+ assert(cfg.set('persistentReserveSessions',true));assert(cfg.set('reserveSessionCount',2));assert(cfg.set('reserveRefreshSeconds',30));
  assert.equal(cfg.active.minFallbackHeight,480);assert.equal(cfg.active.strictSegments,false);assert.equal(cfg.active.autoRecovery,false);assert.equal(cfg.active.loggingMode,'adaptive');assert(!Object.hasOwn(cfg.active,'unknown'));
  assert.equal(cfg.set('minFallbackHeight',999),false);assert.equal(cfg.set('quietFallback','false'),false);assert.equal(cfg.set('__proto__',{}),false);
  assert(cfg.set('loggingMode','verbose'));assert(!cfg.pending);assert(cfg.set('quietFallback',false));assert(cfg.pending);assert.equal(cfg.active.quietFallback,true);

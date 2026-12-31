@@ -62,6 +62,24 @@ async function retainedSearch(){
  assert(f.events.filter(e=>e.sourcePriority&&e.kind==='ranking-update').length<=1);
  console.log('PASS: retained candidate suspends sweeps and rejection resumes discovery with batched rankings');
 }
+async function retainedAlternative(){
+ const f=fixture(()=>false);await f.master(1);
+ const read=()=>f.scope.fetch(url('native-1-1080'));
+ f.state.recoverySearch={id:52,channel:'test',type:'embed',tokenRef:'old',at:now,until:now+12000,resetReturnedAt:now,queuedUntil:now+12000,alternativeQueued:false};
+ const policy=hidden=>{f.state.backgroundPolicy={channel:'test',routeId:null,hidden,pip:false,at:now};};
+ policy(true);await read();assert.equal(f.events.filter(e=>e.sweepStarted).length,0);
+ policy(false);await read();assert.equal(f.events.filter(e=>e.sweepStarted).length,1);
+ now+=2500;policy(false);f.setClean(t=>t.startsWith('popout'));await read();
+ assert.equal(f.events.filter(e=>e.routeCandidate).at(-1).type,'popout');
+ f.state.recoverySearch.alternativeQueued=true;now+=2500;policy(false);await read();assert.equal(f.events.filter(e=>e.sweepStarted).length,2);
+ console.log('PASS: same-source retention permits bounded foreground alternative search and distinct retention suppresses further sweeps');
+}
+async function concurrentDiscovery(){
+ const f=fixture(()=>false);await f.master(1);
+ const a=f.scope.fetch(url('native-1-1080')),b=f.scope.fetch(url('native-1-720'));
+ await Promise.all([a,b]);assert.equal(f.events.filter(e=>e.sweepStarted).length,1);
+ console.log('PASS: simultaneous native rendition requests share one discovery round per engine and channel');
+}
 async function sustainedSearch(){
  const f=fixture(()=>false,{mode:'adaptive'});await f.master(1);
  const read=()=>f.scope.fetch(url('native-1-1080'));
@@ -197,7 +215,7 @@ async function discoveryCatalog(){
  assert(f.events.some(e=>e.routeEvent==='catalog-ready'&&e.id===51&&e.count>=3));
  console.log('PASS: real backup discovery retains only the selected original source master group, and fresh reset exposes multiple verified choices');
 }
-(async()=>{await discoveryCatalog();await idleRediscovery();await routedIdle();await cancellationRound();await rotation();await priorityAfterLoss();await sustainedSearch();await rapidStandby(true);await rapidStandby(false);await rapidStandby(true,false);await retainedSearch();await secondWave();await secondWave(true);console.log('PASS: rotating quick searches discover Popout early, temporary failure penalty resets on native clean, full sweep coverage, fifth/sixth standby checks and bounded shared deadline');})().catch(e=>{console.error(e);process.exitCode=1;});
+(async()=>{await discoveryCatalog();await idleRediscovery();await routedIdle();await cancellationRound();await rotation();await priorityAfterLoss();await sustainedSearch();await rapidStandby(true);await rapidStandby(false);await rapidStandby(true,false);await retainedSearch();await retainedAlternative();await concurrentDiscovery();await secondWave();await secondWave(true);console.log('PASS: rotating quick searches discover Popout early, temporary failure penalty resets on native clean, full sweep coverage, fifth/sixth standby checks and bounded shared deadline');})().catch(e=>{console.error(e);process.exitCode=1;});
 
 {
  const t=tracker(()=>now);

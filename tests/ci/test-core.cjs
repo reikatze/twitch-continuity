@@ -359,7 +359,11 @@ testEngineModesAndRouteCancellation().catch(e=>{console.error(e);process.exitCod
  observe(v,'test',5250,q);assert(events.some(e=>e.event==='no-playback-progress'));
  c.routeState.current={id:2,channel:'test',playing:true,nativePinned:true,nativeHeight:1080};v.currentTime+=0.25;q.totalVideoFrames+=7;observe(v,'test',5500,q);
  assert(events.some(e=>e.event==='native-quality-rendered'));assert(events.some(e=>e.event==='playback-progress-resumed'));
- c.loggingMode='minimal';const count=quietReads;v.currentTime+=0.25;v.muted=true;observe(v,'test',5750,q);assert.equal(quietReads,count);assert(performanceTotals.logSuppressed>0);
+ observe(v,'test',8750,q);assert.equal(events.filter(e=>e.event==='no-playback-progress').length,2);
+ v.paused=true;observe(v,'test',9000,q);
+ assert(events.some(e=>e.event==='playback-observation-ended'));assert.equal(events.filter(e=>e.event==='playback-progress-resumed').length,1);
+ v.paused=false;
+ c.loggingMode='minimal';const count=quietReads;v.currentTime+=0.25;v.muted=true;observe(v,'test',9250,q);assert.equal(quietReads,count);assert(performanceTotals.logSuppressed>0);
  console.log('PASS: lightweight video ticks, retained stall and quality recovery evidence, minimal logging avoids snapshot construction');
 }
 

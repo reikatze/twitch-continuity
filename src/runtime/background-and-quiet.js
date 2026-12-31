@@ -206,7 +206,15 @@
     if (!q || q.invalid || q.id !== route?.id || !url || method === 'HEAD' || method === 'OPTIONS') return null;
     const z = q.entries.get(url);
     if (!z) {
-      if (markedRequest || mediaRequest) invalidateQuietTimeline(q, unmappedMediaReason(q, url));
+      if (markedRequest || mediaRequest) {
+        q.markedInflight++;
+        q.cleanEnd = null;
+        q.cleanCount = 0;
+        q.cleanRanges.clear();
+        quietSignal(q, 'marked-request', {markedInflight: q.markedInflight, markedEnd: q.markedEnd});
+        const startup = !markedRequest && !actualMediaHistory.has(url) && q.firstPdt === null && q.deliveredEnd === null && q.markedEnd === null && ![...q.entries.keys()].some(x => key(x) === key(url));
+        return {q, unmapped: true, url, startup, reason: unmappedMediaReason(q, url)};
+      }
       return null;
     }
     if (q.firstPdt === null || z.start < q.firstPdt - 250) {
@@ -230,6 +238,21 @@
   function quietDelivery(request, ok) {
     if (!request) return;
     const{q, z} = request;
+    if (request.unmapped) {
+      q.markedInflight = Math.max(0, q.markedInflight - 1);
+      if (q !== quietTimeline || q.invalid || routeState?.current?.id !== q.id) return;
+      if (ok) {
+        const exact = q.entries.get(request.url);
+        if (request.startup && exact && !exact.marked && q.firstPdt === null && q.deliveredEnd === null && q.markedEnd === null && q.markedInflight === 0) {
+          bump('startupMediaMappingsRecovered');
+          quietDelivery(quietRequest(request.url, false, true), true);
+        } else invalidateQuietTimeline(q, request.reason);
+      } else {
+        bump('unmappedMediaFailuresIgnored');
+        quietSignal(q, 'marked-request', {markedInflight: q.markedInflight, markedEnd: q.markedEnd});
+      }
+      return;
+    }
     if (z.marked) q.markedInflight = Math.max(0, q.markedInflight - 1);
     if (q !== quietTimeline || q.invalid || routeState?.current?.id !== q.id) return;
     if (!ok) {

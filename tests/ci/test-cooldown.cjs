@@ -20,10 +20,10 @@ function clockFixture(){
  }
  return {schedule,cancel,to,now:()=>time,timers};
 }
-function harness({hold=false,verifyFailure=false,long=false}={}){
+function harness({hold=false,verifyFailure=false,long=false,priority=()=>false}={}){
  const clock=clockFixture(),events=[],checks=[],ready=[],blocked={reason:''},deadline={at:start+(long?30000:12000)};
  let resolvePending;
- const queue=makeQueue({clock:clock.now,schedule:clock.schedule,cancelTimer:clock.cancel,deadline:()=>deadline.at,block:()=>blocked.reason,
+ const queue=makeQueue({clock:clock.now,schedule:clock.schedule,cancelTimer:clock.cancel,deadline:c=>priority(c)?start+3000:deadline.at,priority,block:()=>blocked.reason,
    verify:(candidate,signal)=>{checks.push({candidate,signal,at:clock.now()});if(hold)return new Promise(r=>resolvePending=r);
      return verifyFailure?{reason:'Continuity markers returned'}:{candidate:{...candidate,verifiedAt:clock.now(),cooldownReverified:true}};},
    ready:x=>ready.push(x),emit:(kind,candidate,reason)=>events.push({kind,candidate,reason,at:clock.now()})});
@@ -58,6 +58,12 @@ async function testQueue(){
  const expired=harness({long:true});expired.queue.offer(cand(expired.now()));await expired.to(start+30000);assert.equal(expired.checks.length,0);
  const rejected=harness({verifyFailure:true});await rejected.to(start+11000);rejected.queue.offer(cand(rejected.now()));await rejected.to(start+12000);assert(!rejected.ready.length);assert(rejected.events.some(x=>x.kind==='rejected'));assert(!rejected.queue.pending());
  console.log('PASS: bounded candidate choice, native recovery/channel cancellation, in-flight route race, expiry and failed verification');
+ const alt=harness({priority:c=>c.type==='popout'});
+ await alt.to(start+1000);alt.queue.offer(cand(alt.now(),{type:'embed',candidateHeight:1080}));
+ await alt.to(start+2000);const distinct=cand(alt.now(),{type:'popout',tokenRef:'token-2',candidateHeight:360});assert(alt.queue.offer(distinct));
+ await alt.to(start+2500);assert(alt.queue.offer(cand(alt.now(),{type:'embed',candidateHeight:1080})));
+ await alt.to(start+3000);assert.equal(alt.checks[0].candidate,distinct);assert.equal(alt.ready.length,1);
+ console.log('PASS: distinct comparable alternative replaces retained same-source candidate and rechecks at accelerated deadline');
 }
 async function testEngine(){
  let now=start+10000,body=media(102,start+9000),requests=[],events=[];

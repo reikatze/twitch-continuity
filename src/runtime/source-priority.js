@@ -135,7 +135,7 @@
 
   function masterDue(pool, now, age = masterRefreshInterval) {
     const expiry = pool?.list && optionalMasterExpiry.get(pool.list) || 0;
-    return !pool || now - (pool.at || 0) >= age || !!expiry && expiry <= now + 5000;
+    return !pool || now - (pool.at || 0) >= (pool.reserve ? 1800000 : age) || !!expiry && expiry <= now + 5000;
   }
 
   function needsMasterRefresh(root) {
@@ -165,6 +165,11 @@
       return;
     }
     const current = order.map(type => {
+      const retained = reservePool(root.channel, type);
+      if (retained) {
+        bump('reserveMasterReuses');
+        return retained;
+      }
       if ((!selected.has(type) || prior.get(type)?.preparing) && prior.has(type)) {
         bump('selectiveMasterReuses');
         return prior.get(type);

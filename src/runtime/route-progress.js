@@ -2,6 +2,7 @@
 
   function cancelObsoleteRouteWork() {
     const id = routeState?.current?.id ?? null;
+    if (id !== null) reserveTrack = null;
     if (id !== lastPlaybackRouteId) {
       lastCleanNative = null;
       lastPlaybackRouteId = id;

@@ -1,6 +1,11 @@
 function handleRouteEvent(event) {
   const route = routeState.current;
   if (!route || route.id !== event.id || route.channel !== event.channel || currentChannel() !== route.channel) return;
+  if (event.routeEvent === 'transport-failed') {
+    const now = Date.now();
+    if (route.nativePinned && route.playing && Number.isFinite(event.requestStarted) && event.requestStarted >= routeSince && Number.isFinite(event.failedAt) && event.failedAt >= event.requestStarted && now >= event.failedAt && now - event.failedAt <= 10000) route.transportFailureAt = event.failedAt;
+    return;
+  }
   function noteLoss() {
     if (route.nativePinned || route.lossRecordedId === route.id) return;
     route.lossRecordedId = route.id;
@@ -273,6 +278,7 @@ function handleRouteEvent(event) {
   }
   if (event.routeEvent === 'playing') {
     if (route.recovering) return;
+    route.transportFailureAt = null;
     route.transportReady = true;
     if (route.backgroundPass && typeof backgroundGate !== 'undefined') backgroundGate.pass(false, route.id);
     route.backgroundPass = false;

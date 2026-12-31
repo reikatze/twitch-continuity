@@ -62,7 +62,14 @@
     }
     const path = requested.pathname;
     const earlyChannel = requested.hostname === 'usher.ttvnw.net' && path.match(/^\/api\/(?:v2\/)?channel\/hls\/([a-z0-9_]{1,25})\.m3u8$/i)?.[1]?.toLowerCase();
-    if (earlyChannel && (typeof routeState?.expectedChannel !== 'string' || routeState.expectedChannel === earlyChannel) && String(init?.method || input?.method || 'GET').toUpperCase() === 'GET') prepareChannel(earlyChannel, requested.href);
+    let reserveOpening = null;
+    if (earlyChannel && (!routeState?.expectedChannel || routeState.expectedChannel === earlyChannel) && String(init?.method || input?.method || 'GET').toUpperCase() === 'GET') {
+      reserveTrack = null;
+      reservePollSerial++;
+      if (reserveConfig()) reserveOpening = startReserves(earlyChannel, requested.href);
+      else prepareChannel(earlyChannel, requested.href);
+    }
+    const reserveSerial = /\.m3u8$/i.test(path) && variants.has(key(requested.href)) ? ++reservePollSerial : reservePollSerial;
     const isPlaylist = /\.m3u8$/i.test(path), mediaRequest = /\.(?:ts|m4s|mp4|aac|m4a|cmfv|cmfa)$/i.test(path);
     const markTime = markedSegments.get(requested.href);
     const markedRequest = !!markTime && Date.now() - markTime < 180000;
@@ -78,7 +85,13 @@
     } catch (e) {
       quietDelivery(quietMediaRequest, false);
       if (playbackTracked) traffic('playback', null);
-      if (isPlaylist) requestDiagnostic('player-playlist', e?.name === 'AbortError' ? 'Aborted' : 'Network error', requestStarted, requested?.href);
+      if (isPlaylist) {
+        requestDiagnostic('player-playlist', e?.name === 'AbortError' ? 'Aborted' : 'Network error', requestStarted, requested?.href);
+        const current = routeState?.current;
+        if (e?.name !== 'AbortError' && method === 'GET' && current && current.nativePinned && requestedRendition?.url === requested.href && requestedBinding === catalogBinding && requestedBinding?.id === current.id && requestedBinding.active?.url === requested.href && requestOrder >= requestedBinding.serial) {
+          routeEvent(current, 'transport-failed', {requestStarted, failedAt: Date.now(), reason: 'Active media playlist request failed', elapsed: Date.now() - requestStarted});
+        }
+      }
       else if (!markedRequest && !mediaRequest) auxiliaryFetchFailure(playbackTracked ? 'player-media-other' : 'player-auxiliary', e, requestStarted, requested);
       if (markedRequest || mediaRequest) report({
         segmentDelivery: true,
@@ -166,8 +179,13 @@
           }
           if (routeState) {
             for (const v of list) ensureBrowserSupport(v);
-            warm(root);
-            report('Master detected; warming backups');
+            if (reserveOpening) {
+              await raceBudget(reserveOpening, 800);
+              report('Master detected; reserve preparation started');
+            } else {
+              warm(root);
+              report('Master detected; warming backups');
+            }
           } else bump('disabledBackupWarmupsSkipped');
         }
         return r;
@@ -308,6 +326,23 @@
       samplePlaylist('native', s, u.href, inspection, {channel: v.root.channel, label: variantLabel(v), tokenRef: v.tokenRef});
       prepareUpcoming(v, inspection);
       if (strict) for (const segment of inspection.segments) if (segment.url && !segment.marked) deniedSegments.delete(segment.url);
+      if (reserveConfig()) {
+        const routed = await tryReserveRoute(v, s, inspection, init?.signal || input?.signal, reserveSerial);
+        if (routed) {
+          // A retained continuous timeline supersedes earlier independent searches.
+          st.epoch++;
+          st.searchController?.abort();
+          st.searchController = null;
+          st.busy = null;
+          clearRetry(v.root);
+          if (routed.native) nativePlaybackReport({status: 'Native playlist through continuous timeline', playback: 'clean', channel: v.root.channel, nativeHeight: height(v)}, v.url);
+          else report({status: routed.held ? 'Retaining verified reserve window' : 'Verified reserve playlist routed', playback: 'backup', reserve: true, channel: v.root.channel, nativeHeight: height(v), type: routed.source});
+          maintainReserves(v);
+          return playlistResponse(routed.text, r);
+        }
+        if (!inspection.hasContinuityMarkers && reserveSerial === reservePollSerial) observeReserveNative(v, s, inspection);
+        maintainReserves(v);
+      }
       if (!inspection.hasContinuityMarkers) {
         publishPeerMedia(v, s, inspection);
         if (nativePassChannel === v.root.channel) nativePassChannel = null;
@@ -362,7 +397,7 @@
         const p = freshPlaybackPolicy(v.root.channel, null);
         if (!p || !p.moving && !p.intentionalPause) nativePassChannel = null; else if (p.intentionalPause) return nativeContinuity('Viewer paused; retaining current native player', true);
       }
-      if (routeState?.recoverySearch?.channel === v.root.channel && Date.now() < (routeState.recoverySearch.queuedUntil || 0)) return nativeContinuity('Verified candidate retained; awaiting fresh verification');
+      if (!retainedLossSearchAllowed(v.root.channel)) return nativeContinuity('Verified candidate retained; awaiting fresh verification');
       stateDiagnostic({sourceCodec: true, channel: v.root.channel, label: variantLabel(v)}, v.root.channel);
       const searchStatus = (inspection.roll || (first ? '\x70\x72\x65\x2d\x72\x6f\x6c\x6c' : 'Continuity event')) + ' detected; checking backups';
       nativePlaybackReport({

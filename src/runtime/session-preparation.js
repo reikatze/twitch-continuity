@@ -13,7 +13,7 @@
   }
 
   function prepareChannel(channel, address = null) {
-    if (!routeState?.preparationEnabled || routeState.current || !/^[a-z0-9_]{1,25}$/.test(channel)) return;
+    if (reserveConfig() || !routeState?.preparationEnabled || routeState.current || !/^[a-z0-9_]{1,25}$/.test(channel)) return;
     if (routeState.backgroundPolicy?.hidden || routeState.backgroundPolicy?.pip || routeState.backgroundPolicy?.intentionalPause) return;
     if (prospective?.channel === channel && Date.now() - prospective.at < 12000) return;
     cancelPreparation();
@@ -76,6 +76,7 @@
   if (routeState) {
     routeState.prepareChannel = (channel, speculate = true) => {
       routeState.expectedChannel = channel || '';
+      cancelReserves(channel || null);
       if (prospective && prospective.channel !== channel) cancelPreparation();
       for (const root of roots.values()) if (root.channel !== channel && root.preparationController) {
         root.preparationController.abort();

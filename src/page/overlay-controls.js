@@ -334,6 +334,9 @@ function togglePanel() {
   const toggleEntries = name => [[true, configurableOptions.defaults[name] ? 'On (default)' : 'On'], [false, configurableOptions.defaults[name] ? 'Off' : 'Off (default)']];
   optionDropdown('minFallbackHeight', 'Minimum fallback resolution', [[0, 'Original quality only'], [144, '144p (default)'], [160, '160p'], [360, '360p'], [480, '480p'], [720, '720p']]);
   optionDropdown('independentBackup', 'Independent backup', toggleEntries('independentBackup'));
+  optionDropdown('persistentReserveSessions', 'Persistent reserve sessions', toggleEntries('persistentReserveSessions'));
+  optionDropdown('reserveSessionCount', 'Reserve sessions', [[1, 'One'], [2, 'Two (default)']]);
+  optionDropdown('reserveRefreshSeconds', 'Reserve refresh interval', [[30, '30 seconds (default)'], [60, '60 seconds']]);
   optionDropdown('quietFallback', 'Quiet fallback', toggleEntries('quietFallback'));
   optionDropdown('blockEndpoint', 'Endpoint protection', toggleEntries('blockEndpoint'));
   optionDropdown('strictSegments', 'Strict marked segments', toggleEntries('strictSegments'));
